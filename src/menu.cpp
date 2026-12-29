@@ -327,32 +327,14 @@ constexpr uint32_t kVhBlockMousePointer = 8u;
 constexpr int kVkMenu = 0x73;      // F4 — abre/fecha a janelinha
 constexpr int kVkLButton = 0x01;   // VK_LBUTTON
 
-// Geometria da janela do menu (coordenadas de cliente, mesmo espaço
-// de desenho do overlay — ver ESTUDO.md §7/§9). Janela 520x560 no
-// canto superior esquerdo (o desenho aprovado do painel v6.1).
-constexpr float kWinX = 24.0f;
-constexpr float kWinY = 24.0f;
-constexpr float kWinW = 520.0f;
-constexpr float kWinH = 560.0f;
-constexpr float kTitleH = 36.0f;
-
-// Layout da tela TOCANDO (v0.2.0, fatia 1). Botões em coordenadas
-// absolutas de cliente (a janela está em kWinX/kWinY).
-//   fonte: botão do título Bluetooth/Pendrive (troca a fonte)
-//   transporte: 5 botões em linha (Atualizar |<< ||/> Parar >>|)
-//   álbuns: 2 botões (anterior/próximo)
-//   inverter: 1 botão (liga/desliga a inversão de lados)
-//   volume: - [barra] +
-constexpr float kSrcX = 40.0f, kSrcY = 72.0f, kSrcW = 200.0f, kSrcH = 40.0f;
-constexpr float kTrY = 172.0f, kTrH = 48.0f, kTrW = 88.0f, kTrGap = 8.0f;
-constexpr float kTrX = 40.0f;  // 5 x 88 + 4 x 8 = 472 (cabe em 488)
-constexpr float kAlbY = 232.0f, kAlbH = 40.0f, kAlbW = 232.0f;
-constexpr float kAlbX1 = 40.0f, kAlbX2 = 272.0f;
-constexpr float kInvX = 40.0f, kInvY = 284.0f, kInvW = 232.0f, kInvH = 40.0f;
-constexpr float kVolY = 336.0f, kVolH = 40.0f;
-constexpr float kVolMinusX = 40.0f, kVolMinusW = 48.0f;
-constexpr float kVolBarX = 96.0f, kVolBarW = 352.0f;
-constexpr float kVolPlusX = 456.0f, kVolPlusW = 48.0f;
+// Geometria do painel v6.1: coordenadas RELATIVAS ao canto do painel,
+// que fica centralizado no viewport (ver window_origin()).
+constexpr float kWinW = 940.0f;
+constexpr float kWinH = 600.0f;
+constexpr float kHeadH = 70.0f;
+constexpr float kTabsH = 52.0f;
+constexpr float kBarY = 484.0f, kBarH = 80.0f, kFootY = 564.0f;
+constexpr float kSideX = 600.0f;
 
 // Ações da tela Tocando (o id é o que vai no ms3d:ui_cmd).
 enum class UiAction : int {
@@ -368,25 +350,47 @@ enum class UiAction : int {
     kPanInvert,    // "pan_invert"
     kVolMinus,     // "vol_minus"
     kVolPlus,      // "vol_plus"
+    kSrcBt,        // "src_spotify"
+    kSrcPen,       // "src_pasta"
+    kClose,        // fecha o painel
+    kTabNow,       // abas (só o menu, nada vai ao mod)
+    kTabSections,
+    kTabLeds,
 };
 
-// Tabela de hit-test da tela Tocando (ordem = ordem de desenho).
+// Tabela de botões (ordem = ordem de desenho). tab = -1: sempre visível.
 struct UiButton {
     float x, y, w, h;
     UiAction action;
+    int tab;
 };
 constexpr UiButton kUiButtons[] = {
-    {kSrcX, kSrcY, kSrcW, kSrcH, UiAction::kSrcToggle},
-    {kTrX + 0 * (kTrW + kTrGap), kTrY, kTrW, kTrH, UiAction::kRefresh},
-    {kTrX + 1 * (kTrW + kTrGap), kTrY, kTrW, kTrH, UiAction::kPrev},
-    {kTrX + 2 * (kTrW + kTrGap), kTrY, kTrW, kTrH, UiAction::kPlayPause},
-    {kTrX + 3 * (kTrW + kTrGap), kTrY, kTrW, kTrH, UiAction::kStop},
-    {kTrX + 4 * (kTrW + kTrGap), kTrY, kTrW, kTrH, UiAction::kNext},
-    {kAlbX1, kAlbY, kAlbW, kAlbH, UiAction::kAlbumPrev},
-    {kAlbX2, kAlbY, kAlbW, kAlbH, UiAction::kAlbumNext},
-    {kInvX, kInvY, kInvW, kInvH, UiAction::kPanInvert},
-    {kVolMinusX, kVolY, kVolMinusW, kVolH, UiAction::kVolMinus},
-    {kVolPlusX, kVolY, kVolPlusW, kVolH, UiAction::kVolPlus},
+    {600, 16, 132, 38, UiAction::kSrcBt, -1},
+    {736, 16, 124, 38, UiAction::kSrcPen, -1},
+    {880, 16, 40, 38, UiAction::kClose, -1},
+    {14, 77, 130, 38, UiAction::kTabNow, -1},
+    {150, 77, 130, 38, UiAction::kTabSections, -1},
+    {286, 77, 140, 38, UiAction::kTabLeds, -1},
+    // Tocando: transporte redondo, álbuns e inverter.
+    {166, 262, 50, 50, UiAction::kRefresh, 0},
+    {226, 262, 50, 50, UiAction::kPrev, 0},
+    {286, 258, 58, 58, UiAction::kPlayPause, 0},
+    {354, 262, 50, 50, UiAction::kStop, 0},
+    {414, 262, 50, 50, UiAction::kNext, 0},
+    {112, 336, 190, 44, UiAction::kAlbumPrev, 0},
+    {312, 336, 190, 44, UiAction::kAlbumNext, 0},
+    {532, 138, 46, 46, UiAction::kPanInvert, 0},
+    // Cartões de seções (levam à aba Seções).
+    {620, 168, 300, 62, UiAction::kTabSections, 0},
+    {620, 240, 300, 62, UiAction::kTabSections, 0},
+    {620, 312, 300, 62, UiAction::kTabSections, 0},
+    {620, 384, 300, 62, UiAction::kTabSections, 0},
+    // Barra de player (todas as abas).
+    {330, 502, 44, 44, UiAction::kPrev, -1},
+    {384, 497, 54, 54, UiAction::kPlayPause, -1},
+    {448, 502, 44, 44, UiAction::kNext, -1},
+    {590, 504, 40, 40, UiAction::kVolMinus, -1},
+    {826, 504, 40, 40, UiAction::kVolPlus, -1},
 };
 constexpr size_t kUiButtonCount = sizeof kUiButtons / sizeof kUiButtons[0];
 
@@ -409,29 +413,21 @@ inline const char* ui_action_name(UiAction a) noexcept
     }
 }
 
-// Hit-test da tela Tocando (borda incluída, igual ao ImGui).
-inline UiAction hit_test_ui(float px, float py) noexcept
-{
-    for (size_t i = 0; i < kUiButtonCount; ++i) {
-        const UiButton& b = kUiButtons[i];
-        if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h)
-            return b.action;
-    }
-    return UiAction::kNone;
-}
-
 // Cores (float 0..1, RGBA).
 struct Rgba { float r, g, b, a; };
-constexpr Rgba kColWinBg{0.07f, 0.09f, 0.13f, 0.96f};
-constexpr Rgba kColTitleBg{0.13f, 0.16f, 0.22f, 1.0f};
-constexpr Rgba kColBorder{0.23f, 0.28f, 0.36f, 1.0f};
+constexpr Rgba kColWinBg{0.051f, 0.071f, 0.110f, 0.98f};
+constexpr Rgba kColTitleBg{0.071f, 0.106f, 0.169f, 1.0f};
+constexpr Rgba kColBorder{0.133f, 0.188f, 0.290f, 1.0f};
 constexpr Rgba kColText{0.91f, 0.92f, 0.93f, 1.0f};
 constexpr Rgba kColMuted{0.55f, 0.60f, 0.67f, 1.0f};
-constexpr Rgba kColBtn{0.17f, 0.21f, 0.26f, 1.0f};
-constexpr Rgba kColBtnHover{0.24f, 0.29f, 0.37f, 1.0f};
+constexpr Rgba kColBtn{0.067f, 0.098f, 0.153f, 1.0f};
+constexpr Rgba kColBtnHover{0.125f, 0.180f, 0.290f, 1.0f};
 constexpr Rgba kColBtnOn{0.13f, 0.55f, 0.27f, 1.0f};
 constexpr Rgba kColBtnOnHover{0.16f, 0.65f, 0.33f, 1.0f};
 constexpr Rgba kColAccent{0.18f, 0.49f, 0.96f, 1.0f};  // azul do painel (#2E7CF6)
+constexpr Rgba kColTabsBg{0.04f, 0.06f, 0.09f, 1.0f};
+constexpr Rgba kColDanger{0.75f, 0.22f, 0.17f, 1.0f};
+constexpr Rgba kColWarn{0.96f, 0.71f, 0.27f, 1.0f};
 
 // --- Funções puras (testáveis, sem host) ----------------------------------
 // Hit-test do botão. Borda incluída (<=): clicar exatamente na borda
@@ -486,6 +482,7 @@ struct SpikeState {
     std::atomic<int> volume{100};          // 0..150 (ms3d:ui_state)
     std::atomic<int> fonte{0};             // 0 = spotify, 1 = pasta
     std::atomic<bool> pan_invert{false};   // inverter lados (som)
+    std::atomic<int> tab{0};               // 0 Tocando, 1 Seções, 2 LED
     char track_text[2][192]{};             // faixa atual (ms3d:status)
     char last_notice[2][192]{};            // último aviso (ms3d:notice)
     std::atomic<int> track_idx{0};
@@ -510,6 +507,30 @@ struct SpikeState {
 };
 
 SpikeState g_state;
+
+// Canto do painel: centralizado; (0,0) se o viewport for menor.
+inline void window_origin(float& ox, float& oy) noexcept
+{
+    const float vw = g_state.viewport_w.load(std::memory_order_relaxed);
+    const float vh = g_state.viewport_h.load(std::memory_order_relaxed);
+    ox = vw > kWinW ? static_cast<float>(static_cast<int>((vw - kWinW) / 2)) : 0.0f;
+    oy = vh > kWinH ? static_cast<float>(static_cast<int>((vh - kWinH) / 2)) : 0.0f;
+}
+
+// Hit-test em coordenadas de cliente (borda incluída).
+inline UiAction hit_test_ui(float px, float py) noexcept
+{
+    float ox, oy;
+    window_origin(ox, oy);
+    const int tab = g_state.tab.load(std::memory_order_relaxed);
+    for (size_t i = 0; i < kUiButtonCount; ++i) {
+        const UiButton& b = kUiButtons[i];
+        if ((b.tab < 0 || b.tab == tab) && px >= ox + b.x &&
+            px <= ox + b.x + b.w && py >= oy + b.y && py <= oy + b.y + b.h)
+            return b.action;
+    }
+    return UiAction::kNone;
+}
 
 // --- Logger + diretório da DLL ---------------------------------------------
 glsb::Logger g_log;
@@ -718,8 +739,27 @@ bool emit_ui_cmd(const char* action)
 // estado local de forma OTIMISTA (o calço corrige via ms3d:ui_state /
 // ms3d:status no próximo tick se a ação for recusada — ex.: álbum no
 // Spotify). Roda no on_tick (dreno do clique).
+void close_menu();
+
 void dispatch_ui_action(UiAction a, float cx, float cy)
 {
+    if (a == UiAction::kClose) {
+        close_menu();
+        return;
+    }
+    if (a == UiAction::kTabNow || a == UiAction::kTabSections ||
+        a == UiAction::kTabLeds) {
+        g_state.tab.store(static_cast<int>(a) -
+                              static_cast<int>(UiAction::kTabNow),
+                          std::memory_order_relaxed);
+        return;
+    }
+    if (a == UiAction::kSrcBt || a == UiAction::kSrcPen) {
+        const int want = a == UiAction::kSrcBt ? 0 : 1;
+        if (g_state.fonte.load(std::memory_order_relaxed) != want)
+            emit_ui_cmd(want == 0 ? "src_spotify" : "src_pasta");
+        return;
+    }
     const char* name = ui_action_name(a);
     char buf[192];
     if (a == UiAction::kSrcToggle) {
@@ -1364,135 +1404,198 @@ void VISE_CALL on_hud(void* /*user*/, const vise_draw_api_v1* draw)
                            c.a, align);
     };
 
-    // Janela + barra de título + borda.
-    rect(kWinX, kWinY, kWinW, kWinH, kColWinBg, 8.0f);
-    rect(kWinX, kWinY, kWinW, kTitleH, kColTitleBg, 8.0f);
-    if (draw->draw_rect_outline != nullptr)
-        draw->draw_rect_outline(draw->ctx, kWinX, kWinY, kWinW, kWinH,
-                                kColBorder.r, kColBorder.g, kColBorder.b,
-                                kColBorder.a, 8.0f, 1.5f);
-    text_px(kWinX + 16.0f, kWinY + 9.0f, "MuseSound3D", 19.0f,
-            VISE_TEXT_WEIGHT_BOLD, kColText, VISE_TEXT_ALIGN_LEFT);
-    text_px(kWinX + 380.0f, kWinY + 11.0f, "TOCANDO", 14.0f,
-            VISE_TEXT_WEIGHT_BOLD, kColAccent, VISE_TEXT_ALIGN_LEFT);
-
     // Estado lido (só atomics + duplos buffers — sem lock, sem log).
     const int fonte = g_state.fonte.load(std::memory_order_relaxed);
     const bool sounding = g_state.sounding.load(std::memory_order_relaxed);
     const bool pan = g_state.pan_invert.load(std::memory_order_relaxed);
     const int volume = g_state.volume.load(std::memory_order_relaxed);
     const bool audio_ok = g_state.audio_seen.load(std::memory_order_relaxed);
-    const int hov = g_state.hover_action.load(std::memory_order_relaxed);
+    const int tab = g_state.tab.load(std::memory_order_relaxed);
     const int tidx = g_state.track_idx.load(std::memory_order_relaxed);
     const int nidx = g_state.notice_idx.load(std::memory_order_relaxed);
+    const float mx = g_state.mouse_x.load(std::memory_order_relaxed);
+    const float my = g_state.mouse_y.load(std::memory_order_relaxed);
+    float ox, oy;
+    window_origin(ox, oy);
 
-    // Rótulo centralizado num botão (mede o texto — o align CENTER do
-    // draw não documenta se x é centro ou borda, então não confio).
-    const auto btn_label = [&](float x, float y, float w, float h,
-                               const char* label, float size) {
+    // Tudo abaixo usa coordenadas relativas ao painel.
+    const auto box = [&](float x, float y, float w, float h, Rgba c,
+                         float r) { rect(ox + x, oy + y, w, h, c, r); };
+    const auto outline = [&](float x, float y, float w, float h, Rgba c,
+                             float r) {
+        if (draw->draw_rect_outline != nullptr)
+            draw->draw_rect_outline(draw->ctx, ox + x, oy + y, w, h, c.r, c.g,
+                                    c.b, c.a, r, 1.0f);
+    };
+    const auto width_of = [&](const char* str, float size) {
+        float tw = 0.0f, th = 0.0f;
         if (draw->measure_text_px != nullptr) {
-            const vise_str_view_t lbl{label,
-                                      static_cast<size_t>(std::strlen(label))};
-            float tw = 0.0f, th = 0.0f;
-            draw->measure_text_px(draw->ctx, lbl, size,
-                                  VISE_TEXT_WEIGHT_BOLD, &tw, &th);
-            text_px(x + (w - tw) * 0.5f, y + (h - th) * 0.5f, label, size,
-                    VISE_TEXT_WEIGHT_BOLD, kColText, VISE_TEXT_ALIGN_LEFT);
+            const vise_str_view_t v{str, std::strlen(str)};
+            draw->measure_text_px(draw->ctx, v, size, VISE_TEXT_WEIGHT_BOLD,
+                                  &tw, &th);
         } else {
-            text_px(x + 8.0f, y + (h - size) * 0.5f, label, size,
-                    VISE_TEXT_WEIGHT_BOLD, kColText, VISE_TEXT_ALIGN_LEFT);
+            tw = 0.5f * size * static_cast<float>(std::strlen(str));
+        }
+        return tw;
+    };
+    const auto label = [&](float x, float y, const char* str, float size,
+                           Rgba c) {
+        text_px(ox + x, oy + y, str, size, VISE_TEXT_WEIGHT_BOLD, c,
+                VISE_TEXT_ALIGN_LEFT);
+    };
+    const auto centered = [&](float x, float y, float w, const char* str,
+                              float size, Rgba c) {
+        label(x + (w - width_of(str, size)) * 0.5f, y, str, size, c);
+    };
+    const auto hovered = [&](float x, float y, float w, float h) {
+        return point_in_rect(mx, my, ox + x, oy + y, w, h);
+    };
+    // Botão com texto; on = preenchido de azul.
+    const auto button = [&](float x, float y, float w, float h,
+                            const char* str, bool on) {
+        const Rgba bg = on ? kColAccent
+                           : (hovered(x, y, w, h) ? kColBtnHover : kColBtn);
+        box(x, y, w, h, bg, 8.0f);
+        if (!on) outline(x, y, w, h, kColBorder, 8.0f);
+        centered(x, y + (h - 16.0f) * 0.5f, w, str, 16.0f, kColText);
+    };
+    // Botão redondo (cantos com raio = metade) + ícone.
+    const auto circle = [&](float x, float y, float d, Rgba c) {
+        box(x, y, d, d, c, d * 0.5f);
+    };
+    // Triângulo cheio, fatiado em retângulos de 1 px. dir: +1 >, -1 <.
+    const auto tri = [&](float cx, float cy, float s, int dir) {
+        for (float i = -s; i <= s; i += 1.0f) {
+            const float len = 1.6f * s * (1.0f - std::fabs(i) / s);
+            const float x = dir > 0 ? cx - 0.7f * s : cx + 0.7f * s - len;
+            box(x, cy + i, len, 1.2f, kColText, 0.0f);
         }
     };
-    // Botão retangular (cor: normal / hover / verde quando ligado).
-    const auto button = [&](float x, float y, float w, float h,
-                            const char* label, float size, UiAction a,
-                            bool is_on) {
-        const bool is_hov = hov == static_cast<int>(a);
-        const Rgba bc = is_on ? (is_hov ? kColBtnOnHover : kColBtnOn)
-                              : (is_hov ? kColBtnHover : kColBtn);
-        rect(x, y, w, h, bc, 6.0f);
-        btn_label(x, y, w, h, label, size);
+    const auto transport = [&](float x, float y, float d, int kind) {
+        const bool main = kind == 0;
+        circle(x, y, d, main ? kColAccent
+                             : (hovered(x, y, d, d) ? kColBtnHover : kColBtn));
+        const float cx = x + d * 0.5f, cy = y + d * 0.5f;
+        if (kind == 0 && sounding) {
+            box(cx - 8, cy - 10, 5, 20, kColText, 1);
+            box(cx + 3, cy - 10, 5, 20, kColText, 1);
+        } else if (kind == 0) {
+            tri(cx + 2, cy, 11, 1);
+        } else if (kind == 1) {  // anterior
+            box(cx - 10, cy - 8, 3, 16, kColText, 1);
+            tri(cx + 2, cy, 8, -1);
+        } else if (kind == 2) {  // próxima
+            box(cx + 7, cy - 8, 3, 16, kColText, 1);
+            tri(cx - 2, cy, 8, 1);
+        } else if (kind == 3) {  // parar
+            box(cx - 8, cy - 8, 16, 16, kColText, 2);
+        } else {  // atualizar: anel + seta
+            box(cx - 9, cy - 9, 18, 18, kColText, 9);
+            box(cx - 6, cy - 6, 12, 12,
+                hovered(x, y, d, d) ? kColBtnHover : kColBtn, 6);
+            tri(cx + 8, cy - 6, 5, 1);
+        }
     };
 
     char buf[256];
-    // Fonte: botão do título (Bluetooth/Pendrive — clica e troca).
-    button(kSrcX, kSrcY, kSrcW, kSrcH,
-           fonte == 0 ? "Bluetooth" : "Pendrive", 20.0f,
-           UiAction::kSrcToggle, false);
-    // Linha "Fonte:" — o que toca + estado (do ms3d:status/ui_state).
-    std::snprintf(buf, sizeof buf, "Fonte: %s  —  %s",
-                  fonte == 0 ? "Spotify" : "Pendrive",
-                  sounding ? "Tocando" : "Pausado");
-    text_px(kWinX + 16.0f, kWinY + 124.0f, buf, 16.0f,
-            VISE_TEXT_WEIGHT_REGULAR, kColText, VISE_TEXT_ALIGN_LEFT);
-    // Faixa atual (do ms3d:status; vazio até o primeiro status chegar).
-    text_px(kWinX + 16.0f, kWinY + 148.0f, g_state.track_text[tidx], 15.0f,
-            VISE_TEXT_WEIGHT_REGULAR, kColMuted, VISE_TEXT_ALIGN_LEFT);
-    // Transporte: 5 botões (Atualizar | faixa anterior | Tocar/Pausar |
-    // Parar | próxima faixa). Rótulos em texto: o draw não tem os
-    // glifos ▶ ⏮ ↻ ■ nem botão redondo (ver ESTUDO.md §6).
-    button(kTrX + 0 * (kTrW + kTrGap), kTrY, kTrW, kTrH, "Atualizar", 15.0f,
-           UiAction::kRefresh, false);
-    button(kTrX + 1 * (kTrW + kTrGap), kTrY, kTrW, kTrH, "|<<", 18.0f,
-           UiAction::kPrev, false);
-    button(kTrX + 2 * (kTrW + kTrGap), kTrY, kTrW, kTrH,
-           sounding ? "||" : ">", 20.0f, UiAction::kPlayPause, sounding);
-    button(kTrX + 3 * (kTrW + kTrGap), kTrY, kTrW, kTrH, "Parar", 15.0f,
-           UiAction::kStop, false);
-    button(kTrX + 4 * (kTrW + kTrGap), kTrY, kTrW, kTrH, ">>|", 18.0f,
-           UiAction::kNext, false);
-    // Álbuns (só MP3 — o calço recusa no Spotify e avisa).
-    button(kAlbX1, kAlbY, kAlbW, kAlbH, "<< Album anterior", 15.0f,
-           UiAction::kAlbumPrev, false);
-    button(kAlbX2, kAlbY, kAlbW, kAlbH, "Proximo album >>", 15.0f,
-           UiAction::kAlbumNext, false);
-    // Inverter lados (som): vermelho desligado, verde ligado.
-    button(kInvX, kInvY, kInvW, kInvH,
-           pan ? "Inverter lados: ON" : "Inverter lados: OFF", 15.0f,
-           UiAction::kPanInvert, pan);
-    // Volume: - [barra] + (passos de 10, 0–150%).
-    button(kVolMinusX, kVolY, kVolMinusW, kVolH, "-", 20.0f,
-           UiAction::kVolMinus, false);
-    button(kVolPlusX, kVolY, kVolPlusW, kVolH, "+", 20.0f,
-           UiAction::kVolPlus, false);
-    rect(kVolBarX, kVolY + 12.0f, kVolBarW, 16.0f, kColBtn, 4.0f);
-    rect(kVolBarX, kVolY + 12.0f,
-         kVolBarW * (volume < 0 ? 0.0f : (volume > 150 ? 1.0f
-                                                      : volume / 150.0f)),
-         16.0f, kColAccent, 4.0f);
-    std::snprintf(buf, sizeof buf, "Volume: %d%%", volume);
-    text_px(kWinX + 16.0f, kWinY + 388.0f, buf, 16.0f,
-            VISE_TEXT_WEIGHT_REGULAR, kColText, VISE_TEXT_ALIGN_LEFT);
-    // Rodapé: última ação (ms3d:notice) + som + F4.
-    std::snprintf(buf, sizeof buf, "Ultima acao: %s",
+    const char* track = g_state.track_text[tidx][0] != '\0'
+                            ? g_state.track_text[tidx]
+                            : "Nenhuma faixa";
+    // Painel + cabeçalho.
+    box(0, 0, kWinW, kWinH, kColWinBg, 16.0f);
+    box(0, 0, kWinW, kHeadH, kColTitleBg, 16.0f);
+    box(18, 13, 44, 44, kColAccent, 10.0f);
+    box(29, 30, 5, 18, kColText, 2);
+    box(38, 22, 5, 26, kColText, 2);
+    box(47, 34, 5, 14, kColText, 2);
+    label(76, 12, "MUSE SOUND3D", 27.0f, kColText);
+    label(77, 45, "SOM NA CAIXA", 12.0f, kColMuted);
+    button(600, 16, 132, 38, "BLUETOOTH", fonte == 0);
+    button(736, 16, 124, 38, "PENDRIVE", fonte != 0);
+    button(880, 16, 40, 38, "X", false);
+    // Abas.
+    box(0, kHeadH, kWinW, kTabsH, kColTabsBg, 0.0f);
+    button(14, 77, 130, 38, "TOCANDO", tab == 0);
+    button(150, 77, 130, 38, "SEÇÕES", tab == 1);
+    button(286, 77, 140, 38, "LUZES LED", tab == 2);
+    std::snprintf(buf, sizeof buf, "%s", audio_ok ? "Som conectado"
+                                                  : "Som ausente");
+    circle(790, 92, 9, audio_ok ? kColBtnOnHover : kColWarn);
+    label(808, 88, buf, 15.0f, kColText);
+
+    if (tab == 0) {
+        box(kSideX, 122, 1, kBarY - 122, kColBorder, 0);
+        centered(0, 146, kSideX, "TOCANDO AGORA", 18.0f, kColAccent);
+        // Faixa: recortada pela largura da coluna.
+        if (draw->push_clip_rect == nullptr) {
+            centered(0, 182, kSideX, track, 26.0f, kColText);
+        } else {
+            draw->push_clip_rect(draw->ctx, ox + 20, oy + 176, 560, 40);
+            const float tw = width_of(track, 26.0f);
+            label(tw < 560 ? (kSideX - tw) * 0.5f : 20.0f, 182, track, 26.0f,
+                  kColText);
+            draw->pop_clip_rect(draw->ctx);
+        }
+        std::snprintf(buf, sizeof buf, "Fonte: %s  |  %s",
+                      fonte == 0 ? "Spotify" : "Pendrive",
+                      sounding ? "Tocando" : "Pausado");
+        centered(0, 224, kSideX, buf, 15.0f, kColMuted);
+        transport(166, 262, 50, 4);
+        transport(226, 262, 50, 1);
+        transport(286, 258, 58, 0);
+        transport(354, 262, 50, 3);
+        transport(414, 262, 50, 2);
+        button(112, 336, 190, 44, "« Álbum anterior", false);
+        button(312, 336, 190, 44, "Próximo álbum »", false);
+        circle(532, 138, 46, pan ? kColBtnOn : kColDanger);
+        centered(532, 152, 46, "L/R", 15.0f, kColText);
+        // Coluna lateral.
+        label(620, 140, "SEÇÕES", 15.0f, kColMuted);
+        const char* names[4] = {"Caixas", "Alto-falantes", "Portas e carga",
+                                "Diagnóstico"};
+        for (int i = 0; i < 4; ++i) {
+            const float y = 168.0f + 72.0f * static_cast<float>(i);
+            box(620, y, 300, 62,
+                hovered(620, y, 300, 62) ? kColBtnHover : kColBtn, 10.0f);
+            label(636, y + 12, names[i], 17.0f, kColText);
+            label(636, y + 37, "Próxima etapa", 13.0f, kColMuted);
+            label(894, y + 19, "›", 22.0f, kColAccent);
+        }
+    } else {
+        centered(0, 260, kWinW, tab == 1 ? "SEÇÕES" : "LUZES LED", 28.0f,
+                 kColAccent);
+        centered(0, 306, kWinW, "Esta tela vem nas próximas etapas.", 16.0f,
+                 kColMuted);
+    }
+
+    // Barra de player.
+    box(0, kBarY, kWinW, kBarH, kColTabsBg, 0.0f);
+    box(18, 498, 52, 52, kColBtnHover, 10.0f);
+    if (draw->push_clip_rect != nullptr)
+        draw->push_clip_rect(draw->ctx, ox + 82, oy + 498, 232, 52);
+    label(82, 505, track, 15.0f, kColText);
+    label(82, 529, fonte == 0 ? "Spotify" : "Pendrive", 13.0f, kColMuted);
+    if (draw->pop_clip_rect != nullptr) draw->pop_clip_rect(draw->ctx);
+    transport(330, 502, 44, 1);
+    transport(384, 497, 54, 0);
+    transport(448, 502, 44, 2);
+    label(540, 516, "VOL", 15.0f, kColMuted);
+    button(590, 504, 40, 40, "-", false);
+    button(826, 504, 40, 40, "+", false);
+    const float fill = volume < 0 ? 0.0f
+                                  : (volume > 150 ? 1.0f : volume / 150.0f);
+    box(642, 520, 172, 8, kColBtnHover, 4.0f);
+    box(642, 520, 172 * fill, 8, kColAccent, 4.0f);
+    circle(642 + 172 * fill - 10, 514, 20, kColText);
+    std::snprintf(buf, sizeof buf, "%d%%", volume);
+    label(878, 516, buf, 16.0f, kColAccent);
+    // Rodapé.
+    std::snprintf(buf, sizeof buf, "Última ação: %s",
                   g_state.last_notice[nidx][0] != '\0'
                       ? g_state.last_notice[nidx]
-                      : (audio_ok ? "menu aberto" : "sem resposta do mod de som"));
-    text_px(kWinX + 16.0f, kWinY + 416.0f, buf, 13.0f,
-            VISE_TEXT_WEIGHT_REGULAR, kColMuted, VISE_TEXT_ALIGN_LEFT);
-    std::snprintf(buf, sizeof buf,
-                  "Som: %s  —  Mouse: (%.0f, %.0f)  —  ViceHook: %s  —  raw: %s",
-                  audio_ok ? "ok" : "ausente (verifique o MuseSound3DBox.asi)",
-                  g_state.mouse_x.load(std::memory_order_relaxed),
-                  g_state.mouse_y.load(std::memory_order_relaxed),
-                  g_state.vicehook_present.load(std::memory_order_relaxed)
-                      ? "sim"
-                      : "nao",
-                  g_state.raw_capture_active.load(std::memory_order_relaxed)
-                      ? "ativo"
-                      : "off");
-    text_px(kWinX + 16.0f, kWinY + 438.0f, buf, 13.0f,
-            VISE_TEXT_WEIGHT_REGULAR, kColMuted, VISE_TEXT_ALIGN_LEFT);
-    std::snprintf(buf, sizeof buf,
-                  "F4 fecha  —  v0.2.0  —  cliques: %llu (fora: %llu)  —  ui_cmd: %llu",
-                  static_cast<unsigned long long>(
-                      g_state.clicks.load(std::memory_order_relaxed)),
-                  static_cast<unsigned long long>(
-                      g_state.clicks_missed.load(std::memory_order_relaxed)),
-                  static_cast<unsigned long long>(
-                      g_state.ev_tx.load(std::memory_order_relaxed)));
-    text_px(kWinX + 16.0f, kWinY + 460.0f, buf, 13.0f,
-            VISE_TEXT_WEIGHT_REGULAR, kColMuted, VISE_TEXT_ALIGN_LEFT);
+                      : "menu aberto");
+    label(18, kFootY + 11, buf, 13.0f, kColMuted);
+    label(778, kFootY + 11, "F4 fecha  |  painel v6.1", 13.0f, kColMuted);
 
     // Cursor de software (modo 1 ou 2): setinha desenhada na posição do
     // mouse. É o "equivalente" do ShowCursor se o cursor do SO não
