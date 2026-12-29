@@ -1,0 +1,155 @@
+# Build do MuseSound3DMenu no GitHub Actions (Windows)
+#
+# O que este workflow faz:
+#   1. Baixa o SDK da VISE (versão fixada v1.1.0, com verificação SHA-256)
+#      da release oficial https://github.com/letilav0/VISE/releases/tag/v1.1.0
+#   2. Configura e compila o spike em Release x64 (MSVC + CMake)
+#   3. Confere os exports da .asi com dumpbin (só vise_plugin_init /
+#      vise_plugin_shutdown podem estar exportados)
+#   4. Roda o teste offline com vise-sdk-host.exe (sem abrir o jogo)
+#   5. Publica o .asi + .ini como artefato para download
+#
+# Nada aqui precisa do jogo, do Kerosene ou do PC do Juan.
+# O artefato gerado NÃO foi testado em jogo — ver BUILD-STATUS.md.
+#
+# ATENÇÃO — repo PRÓPRIO: este spike vive num repo separado do mod
+# (o CMakeLists/workflow ficam na raiz e colidiriam com os do
+# MuseSound3DBox). Não misture os dois repos.
+#
+# Disparo: a cada push na branch main e manualmente (Actions > Run workflow).
+# Para rodar só manualmente, apague o bloco "push:" abaixo.
+
+name: Build MuseSound3DMenu
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # VISE SDK fixado — NÃO use "latest" sem pensar: a ABI do SDK
+  # (1.10 neste release) tem que bater com o vise.hpp usado pelo plugin.
+  # Asset renomeado nas releases novas: o zip se chama
+  # VISE-Developer-SDK-<versão>-windows-x64.zip, mas a pasta dentro dele
+  # continua se chamando VISE-Offline-Luau-0.1.0-windows-x64.
+  VISE_SDK_VERSION: "1.1.0"
+  VISE_SDK_ZIP: "VISE-Developer-SDK-1.1.0-windows-x64.zip"
+  VISE_SDK_URL: "https://github.com/letilav0/VISE/releases/download/v1.1.0/VISE-Developer-SDK-1.1.0-windows-x64.zip"
+  # SHA-256 do zip, conferido em 2026-12-27 contra SHA256SUMS.txt da
+  # release v1.1.0. Se a versão mudar, atualize URL + ZIP + SHA juntos.
+  VISE_SDK_SHA256: "70cd5b9882dea4186d2f1278f593a558fa66fa2959fbf0e4589264623944a508"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC (dumpbin, cl)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Show toolchain versions
+        shell: pwsh
+        run: |
+          cmake --version
+          cl 2>&1 | Select-Object -First 1
+
+      - name: Download VISE SDK (pinned v1.1.0)
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP $env:VISE_SDK_ZIP
+          Write-Host "Downloading $env:VISE_SDK_URL"
+          Invoke-WebRequest -Uri $env:VISE_SDK_URL -OutFile $zip
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:VISE_SDK_SHA256.ToLower()) {
+            throw "SHA-256 mismatch for VISE SDK: got $hash, expected $env:VISE_SDK_SHA256"
+          }
+          Write-Host "SHA-256 OK"
+          $sdkRoot = Join-Path $env:RUNNER_TEMP "vise-sdk"
+          Expand-Archive -Path $zip -DestinationPath $sdkRoot -Force
+          $inner = Get-ChildItem -Path $sdkRoot -Directory -Filter "VISE-Offline-Luau-*-windows-x64" | Select-Object -First 1
+          if (-not $inner) { throw "Inner VISE SDK folder not found after extracting $env:VISE_SDK_ZIP" }
+          $sdk = $inner.FullName
+          Write-Host "VISE SDK at: $sdk"
+          # Verificação do conteúdo mínimo que o build precisa.
+          foreach ($need in @("lib\cmake\VISE\VISEConfig.cmake", "include\vise.hpp", "include\vise.h", "bin\vise-sdk-host.exe")) {
+            $p = Join-Path $sdk $need
+            if (-not (Test-Path $p)) { throw "VISE SDK is missing: $p" }
+          }
+          # Deixa o caminho disponível para os passos seguintes.
+          "VISE_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Configure (CMake, x64)
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64 "-DCMAKE_PREFIX_PATH=$env:VISE_SDK"
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed (exit $LASTEXITCODE). Check that CMAKE_PREFIX_PATH points at the folder containing lib\cmake\VISE\VISEConfig.cmake." }
+
+      - name: Build (Release)
+        shell: pwsh
+        run: |
+          cmake --build build --config Release
+          if ($LASTEXITCODE -ne 0) { throw "cmake build failed (exit $LASTEXITCODE). See the compiler errors above — this is the expected first-build risk, see BUILD-STATUS.md." }
+          $asi = "build\Release\MuseSound3DMenu.asi"
+          if (-not (Test-Path $asi)) { throw "Build finished but $asi was not produced." }
+          Get-ChildItem build\Release\ | Format-Table Name, Length
+
+      - name: Check exports with dumpbin
+        shell: pwsh
+        run: |
+          $asi = (Resolve-Path "build\Release\MuseSound3DMenu.asi").Path
+          $out = dumpbin /exports $asi | Out-String
+          Write-Host $out
+          if ($out -notmatch "vise_plugin_init") { throw "Missing export: vise_plugin_init" }
+          if ($out -notmatch "vise_plugin_shutdown") { throw "Missing export: vise_plugin_shutdown" }
+          # Aviso (não falha o build): qualquer outro export além dos dois
+          # acima deve ser investigado antes de testar no jogo.
+          $exports = $out -split "`n" | Where-Object { $_ -match "^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+\S+" }
+          Write-Host "Exported symbols found: $($exports.Count)"
+          $exports | ForEach-Object { Write-Host "  $_" }
+
+      - name: Offline test (vise-sdk-host.exe, no game)
+        shell: pwsh
+        run: |
+          $asi = (Resolve-Path "build\Release\MuseSound3DMenu.asi").Path
+          $hostExe = Join-Path $env:VISE_SDK "bin\vise-sdk-host.exe"  # '$host' is a read-only automatic variable in PowerShell
+          Write-Host "Running: $hostExe $asi"
+          # Capture the host's stdout/stderr: on a crash (e.g. exit
+          # -1073740791 = 0xC0000409) the console log alone does not say
+          # where it died — the plugin's own .log (uploaded below, always)
+          # has a marker per lifecycle step.
+          & $hostExe $asi *> offline-host-output.txt
+          $code = $LASTEXITCODE
+          Get-Content offline-host-output.txt | Write-Host
+          Write-Host "vise-sdk-host.exe exit code: $code"
+          if ($code -ne 0) { throw "vise-sdk-host.exe failed (exit $code). The plugin did not init/tick/shutdown cleanly offline — do NOT test it in-game yet." }
+          Write-Host "Offline host test passed (exit 0)."
+
+      - name: Upload offline-test logs (always, even on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MuseSound3DMenu-v0.2.0-offline-logs
+          if-no-files-found: warn
+          path: |
+            build/Release/MuseSound3DMenu.log
+            offline-host-output.txt
+
+      - name: Upload test package (.asi + .ini)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MuseSound3DMenu-v0.2.0-windows-x64
+          if-no-files-found: error
+          path: |
+            build/Release/MuseSound3DMenu.asi
+            build/Release/MuseSound3DMenu.ini
+            MuseSound3D.luau
+            README.md
+            BUILD-STATUS.md
