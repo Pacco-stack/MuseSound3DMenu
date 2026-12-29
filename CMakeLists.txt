@@ -30,7 +30,7 @@ target_link_libraries(MuseSound3DMenu PRIVATE
     mmdevapi
 )
 
-target_compile_definitions(MuseSound3DMenu PRIVATE NOMINMAX)
+target_compile_definitions(MuseSound3DMenu PRIVATE)
 
 set_target_properties(MuseSound3DMenu PROPERTIES
     PREFIX ""

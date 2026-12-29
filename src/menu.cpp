@@ -1,7 +1,6 @@
 // MuseSound3DMenu — menu nativo integrado, design v6.1
 // Versão única (sem sufixos de versão no .asi)
 // Ponte com o .luau via eventos ms3d:* — o .luau é dono do áudio.
-#define NOMINMAX
 #include <vise.hpp>
 
 #include <atomic>
