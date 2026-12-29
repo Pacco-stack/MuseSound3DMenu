@@ -226,7 +226,6 @@ BOOL UnhookWindowsHookEx(HHOOK);
 LRESULT CallNextHookEx(HHOOK, int, WPARAM, LPARAM);
 HWND GetForegroundWindow();
 DWORD GetCurrentProcessId();
-HANDLE GetCurrentProcess();  // v0.2.1: GetGuiResources do processo
 DWORD GetCurrentThreadId();
 int GetMessageW(MSG*, HWND, UINT, UINT);
 BOOL TranslateMessage(const MSG*);
@@ -247,14 +246,6 @@ struct RAWINPUTDEVICE {
     HWND hwndTarget;
 };
 BOOL RegisterRawInputDevices(RAWINPUTDEVICE*, UINT, UINT);
-// v0.2.1: prova de que o REMOVE tirou o registro (contagem depois
-// do RIDEV_REMOVE) + contagem de objetos USER (o 1158 do teste v0.2.0).
-UINT GetRegisteredRawInputDevices(RAWINPUTDEVICE*, UINT*, UINT);
-#define GR_GDIOBJECTS 0
-#define GR_USEROBJECTS 1
-DWORD GetGuiResources(HANDLE, DWORD);
-#define ERROR_NO_MORE_USER_HANDLES 1158  // v0.2.1: quota de USER esgotada
-#define ERROR_INVALID_HOOK_HANDLE 1404  // v0.2.1: gancho já removido
 // v0.2.0: janela só-de-mensagens (alvo do INPUTSINK — NULL com INPUTSINK
 // dá GetLastError=87, provado no teste da v0.1.3).
 #define HWND_MESSAGE ((HWND)(intptr_t)-3)
