@@ -1730,27 +1730,6 @@ vise.events.on("ms3d:notice",function(data)
  local text=type(data)=="table" and data.text or tostring(data):match('"text"%s*:%s*"([^"]+)"')
  if text then say("MS3D | "..text) end
 end)
--- v0.2.0 (CALÇO NATIVO): comandos do menu nativo (MuseSound3DMenu.asi).
--- O menu emite ms3d:ui_cmd {action="<id>"} e este handler SÓ enfileira
--- na mesma fila do menu .luau (ACT.queue_action) — o tick executa
--- ACT.run_action, com natives permitidas. Nenhuma ação nova aqui: os
--- ids são os mesmos do menu .luau (play_pause, prev, next, stop,
--- refresh_list, album_prev/next, vol_plus/vol_minus, src_spotify/
--- src_pasta, pan_invert). O payload chega como tabela (o host
--- serializa a tabela do C++); a forma string é aceita por segurança
--- (mesmo padrão do handler de ms3d:status, acima).
-vise.events.on("ms3d:ui_cmd",function(data)
- local action=type(data)=="table" and data.action or tostring(data):match('"action"%s*:%s*"([^"]+)"')
- if not action or action=="" then return end
- if action=="pan_invert" then
-  -- só estado (o spatial lê S.pan_invert a cada frame) + persiste.
-  S.pan_invert = not S.pan_invert
-  storage_set("ms3d_pan_invert", S.pan_invert)
-  say("Inverter lados (som) | "..(S.pan_invert and "ligado" or "desligado"))
-  return
- end
- ACT.queue_action(action)
-end)
 local function currentRide()
  local ped=call("PLAYER::PLAYER_PED_ID","->h")
  if not exists(ped) or not call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",ped,false,false,false) then return nil end
@@ -2100,6 +2079,37 @@ end
 -- ===========================================================================
 
 local ACT = {}
+
+-- v0.2.1: o handler de ms3d:ui_cmd MORA aqui, depois de local ACT.
+-- Na v0.2.0 ele estava registrado ~360 linhas antes (junto dos
+-- handlers de ms3d:status/notice) e chamava ACT.queue_action — mas
+-- local ACT só é declarado AQUI: o handler via o GLOBAL ACT (nil) e
+-- todo ui_cmd quebrava com "attempt to index nil with 'queue_action'"
+-- (teste em jogo v0.2.0, vise log, ~40x). Só o pan_invert funcionava
+-- (tratado antes da chamada a ACT). Ordem de registro de evento não
+-- importa (o host só entrega no tick, depois do arquivo carregar) —
+-- o que importa é o handler nascer depois do local que ele usa.
+-- v0.2.0 (CALÇO NATIVO): comandos do menu nativo (MuseSound3DMenu.asi).
+-- O menu emite ms3d:ui_cmd {action="<id>"} e este handler SÓ enfileira
+-- na mesma fila do menu .luau (ACT.queue_action) — o tick executa
+-- ACT.run_action, com natives permitidas. Nenhuma ação nova aqui: os
+-- ids são os mesmos do menu .luau (play_pause, prev, next, stop,
+-- refresh_list, album_prev/next, vol_plus/vol_minus, src_spotify/
+-- src_pasta, pan_invert). O payload chega como tabela (o host
+-- serializa a tabela do C++); a forma string é aceita por segurança
+-- (mesmo padrão do handler de ms3d:status).
+vise.events.on("ms3d:ui_cmd",function(data)
+ local action=type(data)=="table" and data.action or tostring(data):match('"action"%s*:%s*"([^"]+)"')
+ if not action or action=="" then return end
+ if action=="pan_invert" then
+  -- só estado (o spatial lê S.pan_invert a cada frame) + persiste.
+  S.pan_invert = not S.pan_invert
+  storage_set("ms3d_pan_invert", S.pan_invert)
+  say("Inverter lados (som) | "..(S.pan_invert and "ligado" or "desligado"))
+  return
+ end
+ ACT.queue_action(action)
+end)
 
 function ACT.queue_action(id, data)
     if #S.pending_actions >= 16 then
