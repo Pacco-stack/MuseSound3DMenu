@@ -17,7 +17,7 @@
 #include <string>
 #include <windows.h>
 
-namespace ms3dm {
+namespace glsb {
 
 namespace {
 bool write_all(HANDLE f, const char* data, size_t len) {
@@ -40,7 +40,7 @@ bool Logger::open(const std::wstring& dll_dir) {
     GetLocalTime(&st);
     char head[128];
     snprintf(head, sizeof head,
-             "--- MuseSound3DMenu v0.1.3 start %04u-%02u-%02u %02u:%02u:%02u ---\n",
+             "--- MuseSound3DMenu v0.2.1 start %04u-%02u-%02u %02u:%02u:%02u ---\n",
              st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     write_all(f, head, strlen(head));
     FlushFileBuffers(f);
@@ -50,6 +50,7 @@ bool Logger::open(const std::wstring& dll_dir) {
 void Logger::close() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (file_) {
+        flush_locked();
         HANDLE f = static_cast<HANDLE>(file_);
         const char* stop = "--- MuseSound3DMenu stop ---\n";
         write_all(f, stop, strlen(stop));
@@ -59,21 +60,42 @@ void Logger::close() {
     }
 }
 
+void Logger::flush() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    flush_locked();
+}
+
+void Logger::flush_locked() {
+    if (!file_ || pending_.empty()) return;
+    HANDLE f = static_cast<HANDLE>(file_);
+    write_all(f, pending_.data(), pending_.size());
+    FlushFileBuffers(f);
+    pending_.clear();
+    last_flush_ = std::chrono::steady_clock::now();
+}
+
 void Logger::write(const std::string& line) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!file_) return;
-    HANDLE f = static_cast<HANDLE>(file_);
     SYSTEMTIME st{};
     GetLocalTime(&st);
     char buf[1024];
     const int n = snprintf(buf, sizeof buf, "[%02u:%02u:%02u] %s\n",
                            st.wHour, st.wMinute, st.wSecond, line.c_str());
-    if (n > 0) {
-        write_all(f, buf, static_cast<size_t>(n) < sizeof buf
+    if (n <= 0) return;
+    // v0.2.1: acumula no buffer; o flush para o disco é no máximo 1x
+    // a cada 500 ms ou quando o buffer chega a 4 KB — uma rajada de
+    // cliques não para o tick a cada linha (o hitch de 107 ms da v0.2.0).
+    pending_.append(buf, static_cast<size_t>(n) < sizeof buf
                              ? static_cast<size_t>(n)
                              : sizeof buf - 1);
-        FlushFileBuffers(f);
+    const auto now = std::chrono::steady_clock::now();
+    if (pending_.size() >= 4096 ||
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            now - last_flush_)
+                .count() >= 500) {
+        flush_locked();
     }
 }
 
-}  // namespace ms3dm
+}  // namespace glsb

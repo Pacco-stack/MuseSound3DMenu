@@ -1,5 +1,5 @@
 // MuseSound3DMenu — menu.cpp
-// Menu NATIVO integrado (estilo Kerosene) — v0.2.0. Por ordem do Juan
+// Menu NATIVO integrado (estilo Kerosene) — v0.2.1. Por ordem do Juan
 // (2026-12-28 23:08): "na proxima atualização ja faz o menu e o mod do
 // som junto" + 23:09 "já vai adiantando ai".
 //
@@ -304,15 +304,11 @@
 
 #include "log.h"
 
-// Motor de som (antes MuseSound3DBox.asi), em src/audio/.
-vise_status_t ms3d_audio_init(const vise_host_api_v1* host, vise_plugin_info_v1* info);
-void ms3d_audio_shutdown(const vise_host_api_v1* host);
-
 namespace {
 
 // --- Constantes do spike --------------------------------------------------
 constexpr const char* kPluginName = "MuseSound3DMenu";
-constexpr const char* kVersion = "0.2.0";
+constexpr const char* kVersion = "0.2.1";
 constexpr const char* kAuthor = "Muse/Juan (GPL-3.0, see LICENSE)";
 
 // Valores ABI do ViceHook.dll — conferidos contra os static_asserts de
@@ -331,19 +327,77 @@ constexpr uint32_t kVhBlockMousePointer = 8u;
 constexpr int kVkMenu = 0x73;      // F4 — abre/fecha a janelinha
 constexpr int kVkLButton = 0x01;   // VK_LBUTTON
 
-// Geometria do painel v6.1: coordenadas RELATIVAS ao canto do painel,
-// que fica centralizado no viewport (ver window_origin()).
-constexpr float kWinW = 940.0f;
-constexpr float kWinH = 600.0f;
-constexpr float kHeadH = 70.0f;
-constexpr float kTabsH = 52.0f;
-constexpr float kBarY = 484.0f, kBarH = 80.0f, kFootY = 564.0f;
-constexpr float kSideX = 600.0f;
+// Geometria da janela do menu (coordenadas de cliente, mesmo espaço
+// de desenho do overlay — ver ESTUDO.md §7/§9). Janela 520x560 no
+// canto superior esquerdo (o desenho aprovado do painel v6.1).
+constexpr float kWinX = 24.0f;
+constexpr float kWinY = 24.0f;
+constexpr float kWinW = 580.0f;  // v0.2.1: 580x500 (o desenho v6.1)
+constexpr float kWinH = 500.0f;
+constexpr float kHeadH = 56.0f;  // cabeçalho (logo + título + modo)
+constexpr float kTabsH = 48.0f;  // barra de abas
 
-// Ações da tela Tocando (o id é o que vai no ms3d:ui_cmd).
+// Layout da tela TOCANDO (v0.2.1 — desenho v6.1, fatia 1). Botões em
+// coordenadas absolutas de cliente (a janela está em kWinX/kWinY).
+//   cabeçalho: logo azul + "MuseSound3D / SOM NA CAIXA" + modo
+//     BLUETOOTH/PENDRIVE (2 botões — a fonte ativa é azul)
+//   abas: Tocando / Seções / Luzes LED (estado local, sem ui_cmd)
+//   tocando: título grande (fonte atual) + "Fonte: ..." + transporte
+//     (5 pílulas) + álbuns (2) + inverter (1, vermelho/verde) +
+//     barra do player (capa + faixa + volume -/barra/+/%)
+//   rodapé: "Última ação" + "F4 fecha — v0.2.1" + linha de diagnóstico
+constexpr float kPadX = 42.0f;   // margem interna (x)
+constexpr float kContentW = 544.0f;  // 580 - 2*18 (a janela tem 18 de borda)
+// Cabeçalho.
+constexpr float kLogoX = 42.0f, kLogoY = 34.0f, kLogoS = 40.0f;
+constexpr float kTitleX = 94.0f, kTitleY = 36.0f, kSubY = 62.0f;
+constexpr float kModeX = 368.0f, kModeY = 34.0f, kModeW = 218.0f,
+                kModeH = 40.0f;
+constexpr float kModeBtX = 372.0f, kModeBtY = 38.0f, kModeBtW = 106.0f,
+                kModeBtH = 32.0f;
+constexpr float kModePdX = 482.0f, kModePdW = 100.0f;
+// Abas.
+constexpr float kTabY = 90.0f, kTabH = 36.0f;
+constexpr float kTabTocX = 42.0f, kTabTocW = 110.0f;
+constexpr float kTabSecX = 158.0f, kTabSecW = 110.0f;
+constexpr float kTabLedX = 274.0f, kTabLedW = 130.0f;
+// Tocando: título + meta + transporte + álbuns + inverter + player.
+constexpr float kKickY = 140.0f;
+constexpr float kBigTitleY = 156.0f;
+constexpr float kMetaY = 194.0f;
+constexpr float kTrY = 222.0f, kTrH = 48.0f;
+constexpr float kTrRefreshX = 64.0f, kTrRefreshW = 96.0f;
+constexpr float kTrPrevX = 168.0f, kTrPrevW = 84.0f;
+constexpr float kTrPlayX = 260.0f, kTrPlayW = 120.0f;
+constexpr float kTrStopX = 388.0f, kTrStopW = 84.0f;
+constexpr float kTrNextX = 480.0f, kTrNextW = 84.0f;
+constexpr float kAlbY = 282.0f, kAlbH = 40.0f, kAlbW = 266.0f;
+constexpr float kAlbX1 = 42.0f, kAlbX2 = 320.0f;
+constexpr float kInvX = 42.0f, kInvY = 334.0f, kInvW = 544.0f,
+                kInvH = 40.0f;
+constexpr float kPbY = 386.0f, kPbH = 60.0f;  // barra do player
+constexpr float kCoverX = 50.0f, kCoverY = 392.0f, kCoverS = 48.0f;
+constexpr float kTrackX = 106.0f, kTrackY = 409.0f;
+constexpr float kVolMinusX = 336.0f, kVolMinusY = 398.0f, kVolMinusW = 36.0f,
+                kVolMinusH = 40.0f;
+constexpr float kVolBarX = 380.0f, kVolBarY = 412.0f, kVolBarW = 112.0f,
+                kVolBarH = 12.0f;
+constexpr float kVolPlusX = 500.0f, kVolPlusW = 36.0f;
+constexpr float kVolPctX = 544.0f, kVolPctY = 410.0f;
+// Rodapé.
+constexpr float kFootDivY = 458.0f;
+constexpr float kFoot1Y = 468.0f;
+constexpr float kFoot2Y = 488.0f;
+
+// Ações do menu (o id é o que vai no ms3d:ui_cmd — as abas são estado
+// LOCAL e não emitem nada).
 enum class UiAction : int {
     kNone = 0,
-    kSrcToggle,    // troca Bluetooth <-> Pendrive
+    kTabTocando,   // aba Tocando (local)
+    kTabSecoes,    // aba Seções (local, "em breve")
+    kTabLed,       // aba Luzes LED (local, "em breve")
+    kSrcSpotify,   // botão BLUETOOTH -> "src_spotify"
+    kSrcPasta,     // botão PENDRIVE -> "src_pasta"
     kRefresh,      // "refresh_list"
     kPrev,         // "prev"
     kPlayPause,    // "play_pause"
@@ -354,55 +408,43 @@ enum class UiAction : int {
     kPanInvert,    // "pan_invert"
     kVolMinus,     // "vol_minus"
     kVolPlus,      // "vol_plus"
-    kSrcBt,        // "src_spotify"
-    kSrcPen,       // "src_pasta"
-    kClose,        // fecha o painel
-    kTabNow,       // abas (só o menu, nada vai ao mod)
-    kTabSections,
-    kTabLeds,
 };
 
-// Tabela de botões (ordem = ordem de desenho). tab = -1: sempre visível.
+// Tabela de hit-test (ordem = ordem de desenho). As 3 abas valem
+// sempre; os 12 botões do Tocando só valem com a aba Tocando ativa.
 struct UiButton {
     float x, y, w, h;
     UiAction action;
-    int tab;
 };
+constexpr UiButton kUiTabs[] = {
+    {kTabTocX, kTabY, kTabTocW, kTabH, UiAction::kTabTocando},
+    {kTabSecX, kTabY, kTabSecW, kTabH, UiAction::kTabSecoes},
+    {kTabLedX, kTabY, kTabLedW, kTabH, UiAction::kTabLed},
+};
+constexpr size_t kUiTabCount = sizeof kUiTabs / sizeof kUiTabs[0];
 constexpr UiButton kUiButtons[] = {
-    {600, 16, 132, 38, UiAction::kSrcBt, -1},
-    {736, 16, 124, 38, UiAction::kSrcPen, -1},
-    {880, 16, 40, 38, UiAction::kClose, -1},
-    {14, 77, 130, 38, UiAction::kTabNow, -1},
-    {150, 77, 130, 38, UiAction::kTabSections, -1},
-    {286, 77, 140, 38, UiAction::kTabLeds, -1},
-    // Tocando: transporte redondo, álbuns e inverter.
-    {166, 262, 50, 50, UiAction::kRefresh, 0},
-    {226, 262, 50, 50, UiAction::kPrev, 0},
-    {286, 258, 58, 58, UiAction::kPlayPause, 0},
-    {354, 262, 50, 50, UiAction::kStop, 0},
-    {414, 262, 50, 50, UiAction::kNext, 0},
-    {112, 336, 190, 44, UiAction::kAlbumPrev, 0},
-    {312, 336, 190, 44, UiAction::kAlbumNext, 0},
-    {532, 138, 46, 46, UiAction::kPanInvert, 0},
-    // Cartões de seções (levam à aba Seções).
-    {620, 168, 300, 62, UiAction::kTabSections, 0},
-    {620, 240, 300, 62, UiAction::kTabSections, 0},
-    {620, 312, 300, 62, UiAction::kTabSections, 0},
-    {620, 384, 300, 62, UiAction::kTabSections, 0},
-    // Barra de player (todas as abas).
-    {330, 502, 44, 44, UiAction::kPrev, -1},
-    {384, 497, 54, 54, UiAction::kPlayPause, -1},
-    {448, 502, 44, 44, UiAction::kNext, -1},
-    {590, 504, 40, 40, UiAction::kVolMinus, -1},
-    {826, 504, 40, 40, UiAction::kVolPlus, -1},
+    {kModeBtX, kModeBtY, kModeBtW, kModeBtH, UiAction::kSrcSpotify},
+    {kModePdX, kModeBtY, kModePdW, kModeBtH, UiAction::kSrcPasta},
+    {kTrRefreshX, kTrY, kTrRefreshW, kTrH, UiAction::kRefresh},
+    {kTrPrevX, kTrY, kTrPrevW, kTrH, UiAction::kPrev},
+    {kTrPlayX, kTrY, kTrPlayW, kTrH, UiAction::kPlayPause},
+    {kTrStopX, kTrY, kTrStopW, kTrH, UiAction::kStop},
+    {kTrNextX, kTrY, kTrNextW, kTrH, UiAction::kNext},
+    {kAlbX1, kAlbY, kAlbW, kAlbH, UiAction::kAlbumPrev},
+    {kAlbX2, kAlbY, kAlbW, kAlbH, UiAction::kAlbumNext},
+    {kInvX, kInvY, kInvW, kInvH, UiAction::kPanInvert},
+    {kVolMinusX, kVolMinusY, kVolMinusW, kVolMinusH, UiAction::kVolMinus},
+    {kVolPlusX, kVolMinusY, kVolPlusW, kVolMinusH, UiAction::kVolPlus},
 };
 constexpr size_t kUiButtonCount = sizeof kUiButtons / sizeof kUiButtons[0];
 
 // Ação -> "action" do ms3d:ui_cmd (o calço .luau despacha o id).
+// As abas retornam nullptr (são locais — ver dispatch_ui_action).
 inline const char* ui_action_name(UiAction a) noexcept
 {
     switch (a) {
-        case UiAction::kSrcToggle: return nullptr;  // vira src_spotify/src_pasta
+        case UiAction::kSrcSpotify: return "src_spotify";
+        case UiAction::kSrcPasta: return "src_pasta";
         case UiAction::kRefresh: return "refresh_list";
         case UiAction::kPrev: return "prev";
         case UiAction::kPlayPause: return "play_pause";
@@ -417,21 +459,45 @@ inline const char* ui_action_name(UiAction a) noexcept
     }
 }
 
-// Cores (float 0..1, RGBA).
+// Hit-test do menu (borda incluída, igual ao ImGui). tab: 0 = Tocando,
+// 1 = Seções, 2 = Luzes LED — com o placeholder aberto, só as abas
+// respondem (os botões do Tocando ficam escondidos atrás dele).
+inline UiAction hit_test_ui(float px, float py, int tab) noexcept
+{
+    for (size_t i = 0; i < kUiTabCount; ++i) {
+        const UiButton& b = kUiTabs[i];
+        if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h)
+            return b.action;
+    }
+    if (tab != 0) return UiAction::kNone;
+    for (size_t i = 0; i < kUiButtonCount; ++i) {
+        const UiButton& b = kUiButtons[i];
+        if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h)
+            return b.action;
+    }
+    return UiAction::kNone;
+}
+
+// Cores (float 0..1, RGBA) — paleta do preview v6.1.
 struct Rgba { float r, g, b, a; };
-constexpr Rgba kColWinBg{0.051f, 0.071f, 0.110f, 0.98f};
-constexpr Rgba kColTitleBg{0.071f, 0.106f, 0.169f, 1.0f};
-constexpr Rgba kColBorder{0.133f, 0.188f, 0.290f, 1.0f};
-constexpr Rgba kColText{0.91f, 0.92f, 0.93f, 1.0f};
-constexpr Rgba kColMuted{0.55f, 0.60f, 0.67f, 1.0f};
-constexpr Rgba kColBtn{0.067f, 0.098f, 0.153f, 1.0f};
-constexpr Rgba kColBtnHover{0.125f, 0.180f, 0.290f, 1.0f};
-constexpr Rgba kColBtnOn{0.13f, 0.55f, 0.27f, 1.0f};
-constexpr Rgba kColBtnOnHover{0.16f, 0.65f, 0.33f, 1.0f};
-constexpr Rgba kColAccent{0.18f, 0.49f, 0.96f, 1.0f};  // azul do painel (#2E7CF6)
-constexpr Rgba kColTabsBg{0.04f, 0.06f, 0.09f, 1.0f};
-constexpr Rgba kColDanger{0.75f, 0.22f, 0.17f, 1.0f};
-constexpr Rgba kColWarn{0.96f, 0.71f, 0.27f, 1.0f};
+constexpr Rgba kColWinBg{0.051f, 0.071f, 0.110f, 0.96f};    // #0d121c painel
+constexpr Rgba kColHeadBg{0.071f, 0.106f, 0.169f, 1.0f};    // #121b2b cabeçalho
+constexpr Rgba kColTabsBg{0.039f, 0.059f, 0.094f, 1.0f};    // #0a0f18 abas/modo
+constexpr Rgba kColPanel2{0.067f, 0.098f, 0.153f, 1.0f};    // #111927 botão/barra
+constexpr Rgba kColPanel3{0.086f, 0.125f, 0.200f, 1.0f};    // #162033 hover
+constexpr Rgba kColBorder{0.133f, 0.188f, 0.290f, 1.0f};    // #22304a borda
+constexpr Rgba kColLineSoft{0.102f, 0.149f, 0.224f, 1.0f};  // #1a2639 divisor
+constexpr Rgba kColText{0.933f, 0.953f, 0.984f, 1.0f};      // #eef3fb texto
+constexpr Rgba kColMuted{0.576f, 0.639f, 0.729f, 1.0f};      // #93a3ba apagado
+constexpr Rgba kColFaint{0.392f, 0.455f, 0.557f, 1.0f};      // #64748e fraco
+constexpr Rgba kColBtn{0.067f, 0.098f, 0.153f, 1.0f};        // #111927 botão
+constexpr Rgba kColBtnHover{0.086f, 0.125f, 0.200f, 1.0f};   // #162033 hover
+constexpr Rgba kColBtnOn{0.153f, 0.682f, 0.376f, 1.0f};      // #27ae60 verde
+constexpr Rgba kColBtnOnHover{0.208f, 0.816f, 0.498f, 1.0f}; // #35d07f
+constexpr Rgba kColBtnOff{0.753f, 0.224f, 0.169f, 1.0f};     // #c0392b vermelho
+constexpr Rgba kColBtnOffHover{0.878f, 0.376f, 0.310f, 1.0f}; // #e0604f
+constexpr Rgba kColAccent{0.180f, 0.486f, 0.965f, 1.0f};     // #2E7CF6 azul
+constexpr Rgba kColAccentHi{0.357f, 0.608f, 1.000f, 1.0f};   // #5b9bff azul claro
 
 // --- Funções puras (testáveis, sem host) ----------------------------------
 // Hit-test do botão. Borda incluída (<=): clicar exatamente na borda
@@ -486,7 +552,6 @@ struct SpikeState {
     std::atomic<int> volume{100};          // 0..150 (ms3d:ui_state)
     std::atomic<int> fonte{0};             // 0 = spotify, 1 = pasta
     std::atomic<bool> pan_invert{false};   // inverter lados (som)
-    std::atomic<int> tab{0};               // 0 Tocando, 1 Seções, 2 LED
     char track_text[2][192]{};             // faixa atual (ms3d:status)
     char last_notice[2][192]{};            // último aviso (ms3d:notice)
     std::atomic<int> track_idx{0};
@@ -506,38 +571,18 @@ struct SpikeState {
     std::atomic<bool> raw_capture_active{false};
     std::atomic<uint64_t> raw_capture_ok{0};
     std::atomic<uint64_t> raw_capture_fail{0};
+    std::atomic<uint64_t> raw_remove_fail{0};  // v0.2.1: REMOVEs falhos
+    // v0.2.1 — aba ativa do menu (0 = Tocando, 1 = Seções, 2 = Luzes
+    // LED). Estado local: não emite ui_cmd; volta a Tocando ao abrir.
+    std::atomic<int> tab{0};
     std::atomic<float> viewport_w{0.0f};
     std::atomic<float> viewport_h{0.0f};
 };
 
 SpikeState g_state;
 
-// Canto do painel: centralizado; (0,0) se o viewport for menor.
-inline void window_origin(float& ox, float& oy) noexcept
-{
-    const float vw = g_state.viewport_w.load(std::memory_order_relaxed);
-    const float vh = g_state.viewport_h.load(std::memory_order_relaxed);
-    ox = vw > kWinW ? static_cast<float>(static_cast<int>((vw - kWinW) / 2)) : 0.0f;
-    oy = vh > kWinH ? static_cast<float>(static_cast<int>((vh - kWinH) / 2)) : 0.0f;
-}
-
-// Hit-test em coordenadas de cliente (borda incluída).
-inline UiAction hit_test_ui(float px, float py) noexcept
-{
-    float ox, oy;
-    window_origin(ox, oy);
-    const int tab = g_state.tab.load(std::memory_order_relaxed);
-    for (size_t i = 0; i < kUiButtonCount; ++i) {
-        const UiButton& b = kUiButtons[i];
-        if ((b.tab < 0 || b.tab == tab) && px >= ox + b.x &&
-            px <= ox + b.x + b.w && py >= oy + b.y && py <= oy + b.y + b.h)
-            return b.action;
-    }
-    return UiAction::kNone;
-}
-
 // --- Logger + diretório da DLL ---------------------------------------------
-ms3dm::Logger g_log;
+glsb::Logger g_log;
 
 std::wstring dll_directory()
 {
@@ -743,47 +788,33 @@ bool emit_ui_cmd(const char* action)
 // estado local de forma OTIMISTA (o calço corrige via ms3d:ui_state /
 // ms3d:status no próximo tick se a ação for recusada — ex.: álbum no
 // Spotify). Roda no on_tick (dreno do clique).
-void close_menu();
-
 void dispatch_ui_action(UiAction a, float cx, float cy)
 {
-    if (a == UiAction::kClose) {
-        close_menu();
-        return;
-    }
-    if (a == UiAction::kTabNow || a == UiAction::kTabSections ||
-        a == UiAction::kTabLeds) {
-        g_state.tab.store(static_cast<int>(a) -
-                              static_cast<int>(UiAction::kTabNow),
-                          std::memory_order_relaxed);
-        return;
-    }
-    if (a == UiAction::kSrcBt || a == UiAction::kSrcPen) {
-        const int want = a == UiAction::kSrcBt ? 0 : 1;
-        if (g_state.fonte.load(std::memory_order_relaxed) != want)
-            emit_ui_cmd(want == 0 ? "src_spotify" : "src_pasta");
+    char buf[192];
+    // v0.2.1: as ABAS são estado LOCAL — não emitem ui_cmd (o calço
+    // .luau não sabe delas; o conteúdo das fatias 2 e 3 nem existe).
+    if (a == UiAction::kTabTocando || a == UiAction::kTabSecoes ||
+        a == UiAction::kTabLed) {
+        const int tab = a == UiAction::kTabTocando
+                            ? 0
+                            : (a == UiAction::kTabSecoes ? 1 : 2);
+        g_state.tab.store(tab, std::memory_order_relaxed);
+        std::snprintf(buf, sizeof buf, "menu: clique (%.0f, %.0f) -> aba %s",
+                      cx, cy,
+                      tab == 0   ? "Tocando"
+                      : tab == 1 ? "Secoes"
+                                 : "Luzes LED");
+        log_line(buf);
         return;
     }
     const char* name = ui_action_name(a);
-    char buf[192];
-    if (a == UiAction::kSrcToggle) {
-        // A fonte é estado do .luau: o comando é o da fonte OPOSTA à
-        // atual (o plugin NÃO tem comando de troca de fonte — a fonte
-        // vem do campo "source" do ms3d:car, que o calço emite).
-        const int fonte = g_state.fonte.load(std::memory_order_relaxed);
-        const char* cmd = fonte == 0 ? "src_pasta" : "src_spotify";
-        std::snprintf(buf, sizeof buf,
-                      "menu: clique (%.0f, %.0f) -> fonte %s", cx, cy,
-                      fonte == 0 ? "Pendrive" : "Bluetooth");
-        log_line(buf);
-        emit_ui_cmd(cmd);
-        return;
-    }
     if (name == nullptr) return;
     std::snprintf(buf, sizeof buf, "menu: clique (%.0f, %.0f) -> %s",
                   cx, cy, name);
     log_line(buf);
-    // Otimista (correção vem do calço no próximo tick).
+    // Otimista (correção vem do calço no próximo tick). A fonte tem
+    // botão PRÓPRIO por modo (v0.2.1 — não é mais um toggle), então o
+    // estado é o botão clicado.
     if (a == UiAction::kVolPlus || a == UiAction::kVolMinus) {
         const int v = g_state.volume.load(std::memory_order_relaxed) +
                       (a == UiAction::kVolPlus ? 10 : -10);
@@ -799,6 +830,10 @@ void dispatch_ui_action(UiAction a, float cx, float cy)
             std::memory_order_relaxed);
     } else if (a == UiAction::kStop) {
         g_state.sounding.store(false, std::memory_order_relaxed);
+    } else if (a == UiAction::kSrcSpotify) {
+        g_state.fonte.store(0, std::memory_order_relaxed);
+    } else if (a == UiAction::kSrcPasta) {
+        g_state.fonte.store(1, std::memory_order_relaxed);
     }
     emit_ui_cmd(name);
 }
@@ -1132,7 +1167,24 @@ class MsgHook {
     MsgHook(const MsgHook&) = delete;
     MsgHook& operator=(const MsgHook&) = delete;
 
-    bool install(HWND target, DWORD thread_id)
+    // v0.2.1: o passo que falhou (0 = GetModuleHandleExW, 1 =
+    // SetWindowsHookExW) + o erro colhido IMEDIATAMENTE após a chamada.
+    // Antes, open_menu() lia GetLastError() depois do retorno — o
+    // valor podia não ser o da chamada que falhou. O teste v0.2.0
+    // falhou com 1158 (ERROR_NO_MORE_USER_HANDLES — quota de objetos
+    // USER do processo esgotada) a partir da 6ª abertura (sessão 1)
+    // / 4ª (sessão 2), e nunca se recuperou. O nosso código cria no
+    // máximo 1 gancho por ciclo, então 6 ciclos não esgotam uma quota
+    // de 10.000 sozinhos: o processo já está perto da quota por outros
+    // motivos (jogo/Kerosene/VISE) e o nosso SetWindowsHookEx é o
+    // canário que bate nela primeiro. O contador de objetos USER vai
+    // no status de 10 s (user=) para mostrar a tendência no teste.
+    struct InstallError {
+        int step = -1;  // -1 = sem falha (ou nem tentado)
+        DWORD err = 0;
+    };
+
+    bool install(HWND target, DWORD thread_id, InstallError* out_err)
     {
         if (installed_) return true;
         HMODULE mod = nullptr;
@@ -1140,27 +1192,60 @@ class MsgHook {
                                     GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                 reinterpret_cast<LPCWSTR>(&MsgHook::hook_proc),
                                 &mod)) {
+            if (out_err) {
+                out_err->step = 0;
+                out_err->err = GetLastError();
+            }
             return false;
         }
         const HHOOK hook =
             SetWindowsHookExW(WH_GETMESSAGE, &MsgHook::hook_proc, mod,
                               thread_id);
-        if (hook == nullptr) return false;
+        if (hook == nullptr) {
+            if (out_err) {
+                out_err->step = 1;
+                out_err->err = GetLastError();
+            }
+            return false;
+        }
         hook_ = hook;
         target_.store(target, std::memory_order_release);
         installed_ = true;
         return true;
     }
 
-    void uninstall()
+    // v0.2.1: o retorno do UnhookWindowsHookEx NÃO era checado — se
+    // falhasse, o gancho ficava instalado mas o handle era perdido
+    // (vazamento de objeto USER, que é justamente a quota do 1158).
+    // Retorna false se o desinstalar falhou; nesse caso o handle é
+    // MANTIDO para tentar de novo no próximo fechamento — exceto
+    // ERROR_INVALID_HOOK_HANDLE (o gancho já foi removido pelo
+    // sistema: trata como removido).
+    bool uninstall()
     {
-        if (hook_ != nullptr) {
-            UnhookWindowsHookEx(hook_);
-            hook_ = nullptr;
+        if (hook_ == nullptr) {
+            target_.store(nullptr, std::memory_order_release);
+            installed_ = false;
+            return true;
         }
+        if (!UnhookWindowsHookEx(hook_)) {
+            const DWORD err = GetLastError();
+            if (err == ERROR_INVALID_HOOK_HANDLE) {
+                hook_ = nullptr;
+                target_.store(nullptr, std::memory_order_release);
+                installed_ = false;
+                return true;
+            }
+            uninstall_err_ = err;
+            return false;
+        }
+        hook_ = nullptr;
         target_.store(nullptr, std::memory_order_release);
         installed_ = false;
+        return true;
     }
+
+    DWORD last_uninstall_err() const { return uninstall_err_; }
 
     bool installed() const { return installed_; }
 
@@ -1217,9 +1302,18 @@ class MsgHook {
 
     HHOOK hook_ = nullptr;
     bool installed_ = false;
+    DWORD uninstall_err_ = 0;  // v0.2.1: último erro do desinstalar
 };
 
 MsgHook g_msg_hook;
+
+// v0.2.1: quantos objetos USER o processo está usando (GetGuiResources,
+// GR_USEROBJECTS). Vai no status de 10 s (user=) e no AVISO do
+// WH_GETMESSAGE — é o número que diz se a quota do 1158 está perto.
+inline DWORD user_object_count() noexcept
+{
+    return GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+}
 
 // --- Janela só-de-mensagens + registro de raw input (trava da CÂMERA) ----
 // v0.2.0 — CORREÇÃO do teste da v0.1.3 (log
@@ -1229,13 +1323,26 @@ MsgHook g_msg_hook;
 // — a API EXIGE um hwnd válido com INPUTSINK. O mecanismo do binário
 // NÃO foi refutado (o registro nem chegou a acontecer); o bug é o
 // parâmetro. O conserto: uma JANELA SÓ-DE-MENSAGENS (HWND_MESSAGE,
-// invisível, sem visibilidade) criada no init do plugin; o registro
+// invisível, sem visibilidade) criada a cada abertura do menu
+// (v0.2.1 — antes, no init); o registro
 // usa esse hwnd como alvo — é esse registro que, pelo mecanismo do
 // binário ("another component took the raw mouse input"), deve pausar
 // a thread dedicada do runner. Ao fechar o menu, RIDEV_REMOVE com o
 // mesmo hwnd; no shutdown, a janela é destruída. Os deltas que chegam
 // na janela são drenados no tick (descartados — o cursor de software
 // continua por GetCursorPos, e o MsgHook já conta o fluxo em wm_in).
+// v0.2.1 — CICLO POR ABERTURA (mudança do teste v0.2.0): a janela
+// era criada no init e vivia a sessão inteira — mas o binário diz que
+// a thread retoma "after temporary window closed": o gatilho de
+// retomada é FECHAR a janela-alvo, não o RIDEV_REMOVE. Com a janela
+// viva para sempre, a thread nunca recebia o sinal — e o teste
+// mostrou a câmera presa depois de abrir/fechar o menu. Agora a
+// janela nasce no open_menu() e morre no close_menu() (DEPOIS do
+// RIDEV_REMOVE — o REMOVE vem primeiro, a destruição é o segundo
+// gatilho). Efeito colateral bom: a janela agora nasce na thread do
+// tick (a mesma que drena os WM_INPUT), então o drain_raw_input
+// passa a funcionar de fato (antes a janela era do init, outra
+// thread, e o PeekMessageW do tick não via nada).
 // Fail-open: se o registro falhar, o log avisa (AVISO + GetLastError)
 // e o menu segue sem a trava dedicada — o MsgHook continua como
 // segunda camada (cobre o caso LARP_MOUSE_RAW_THREAD=0, em que o
@@ -1284,13 +1391,25 @@ bool create_raw_window()
     return true;
 }
 
-void destroy_raw_window()
+bool destroy_raw_window()
 {
-    if (g_raw_hwnd == nullptr) return;
-    DestroyWindow(g_raw_hwnd);
+    if (g_raw_hwnd == nullptr) return true;
+    const HWND hwnd = g_raw_hwnd;
     g_raw_hwnd = nullptr;
+    if (!DestroyWindow(hwnd)) {
+        const DWORD err = GetLastError();
+        g_raw_hwnd = hwnd;  // v0.2.1: não morreu — guarda p/ tentar de novo
+        char buf[160];
+        std::snprintf(buf, sizeof buf,
+                      "menu: camera: AVISO destruir janela de raw input "
+                      "FALHOU (GetLastError=%lu)",
+                      static_cast<unsigned long>(err));
+        log_line(buf);
+        return false;
+    }
     UnregisterClassW(L"MS3DRawSink", g_raw_mod);
     g_raw_mod = nullptr;
+    return true;
 }
 
 // Drena os WM_INPUT que chegam na janela (descarta os deltas).
@@ -1327,17 +1446,6 @@ class RawMouseCapture {
             g_state.raw_capture_fail.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
-        // Guarda o registro de mouse do JOGO antes de tomar o lugar dele
-        // (só existe um por processo).
-        RAWINPUTDEVICE cur{};
-        if (find_mouse(cur)) {
-            if (cur.hwndTarget != target) {
-                saved_ = cur;
-                has_saved_ = true;
-            }
-        } else {
-            has_saved_ = false;
-        }
         RAWINPUTDEVICE rid{};
         rid.usUsagePage = 0x01;  // Generic Desktop Controls
         rid.usUsage = 0x02;      // Mouse
@@ -1354,57 +1462,64 @@ class RawMouseCapture {
         return false;
     }
 
-    // Devolve o mouse ao jogo. Retorna o texto para o log.
-    std::string release()
+    // Desregistra (RIDEV_REMOVE, mesmo hwnd do registro). Idempotente.
+    // v0.2.1: o retorno NÃO era checado — a linha "DESREGISTRADO"
+    // podia mentir. O teste v0.2.0 mostra REGISTRADO/DESREGISTRADO
+    // pareados todo ciclo mas a câmera presa: se o REMOVE falha, o
+    // registro continua e a thread do runner NÃO retoma. Em falha,
+    // loga AVISO com o GetLastError e MANTÉM active_ (o registro
+    // continua lá — o próximo fechamento tenta de novo; a destruição
+    // da janela no close_menu() também o remove). Em sucesso, registra
+    // a contagem de GetRegisteredRawInputDevices (prova de que o nosso
+    // registro sumiu: a contagem cai 1 — o do runner continua).
+    // Retorna true se desregistrou (ou já estava inativo).
+    bool release()
     {
-        if (!active_) return {};
-        RAWINPUTDEVICE cur{};
-        if (find_mouse(cur) && cur.hwndTarget != target_) {
-            active_ = false;
-            target_ = nullptr;
-            return "o jogo ja tinha se registrado de novo (mantido)";
-        }
+        if (!active_) return true;
         RAWINPUTDEVICE rid{};
-        if (has_saved_) {
-            rid = saved_;
-        } else {
-            rid.usUsagePage = 0x01;
-            rid.usUsage = 0x02;
-            rid.dwFlags = RIDEV_REMOVE;
-            rid.hwndTarget = nullptr;  // obrigatório com RIDEV_REMOVE
-        }
+        rid.usUsagePage = 0x01;
+        rid.usUsage = 0x02;
+        rid.dwFlags = RIDEV_REMOVE;
+        rid.hwndTarget = target_;
         if (!RegisterRawInputDevices(&rid, 1, sizeof rid)) {
-            // Continua "ativo": o próximo fechamento tenta de novo.
-            return "FALHOU ao devolver (GetLastError=" +
-                   std::to_string(GetLastError()) + ")";
+            const DWORD err = GetLastError();
+            g_state.raw_remove_fail.fetch_add(1, std::memory_order_relaxed);
+            char buf[192];
+            std::snprintf(buf, sizeof buf,
+                          "menu: camera: AVISO RIDEV_REMOVE FALHOU "
+                          "(GetLastError=%lu) — registro continua ativo",
+                          static_cast<unsigned long>(err));
+            log_line(buf);
+            return false;
         }
         active_ = false;
         target_ = nullptr;
-        return has_saved_ ? "registro do jogo restaurado"
-                          : "registro removido (jogo nao tinha um)";
+        UINT count = 0;
+        GetRegisteredRawInputDevices(nullptr, &count,
+                                     sizeof(RAWINPUTDEVICE));
+        char buf[160];
+        std::snprintf(buf, sizeof buf,
+                      "menu: camera: raw input DESREGISTRADO (RIDEV_REMOVE "
+                      "— registros restantes no processo: %u)",
+                      count);
+        log_line(buf);
+        return true;
+    }
+
+    // A janela-alvo foi destruída: o sistema remove o registro junto
+    // (a janela não existe mais) — limpa o estado sem chamar REMOVE,
+    // para o próximo ciclo registrar de novo. Só chamar depois de
+    // destroy_raw_window() ter destruído a janela de fato.
+    void on_target_destroyed() noexcept
+    {
+        active_ = false;
+        target_ = nullptr;
     }
 
     bool active() const { return active_; }
 
   private:
-    static bool find_mouse(RAWINPUTDEVICE& out)
-    {
-        RAWINPUTDEVICE list[16]{};
-        UINT count = 16;
-        const UINT n = GetRegisteredRawInputDevices(list, &count, sizeof list[0]);
-        if (n == static_cast<UINT>(-1)) return false;
-        for (UINT i = 0; i < n; ++i) {
-            if (list[i].usUsagePage == 0x01 && list[i].usUsage == 0x02) {
-                out = list[i];
-                return true;
-            }
-        }
-        return false;
-    }
-
     bool active_ = false;
-    bool has_saved_ = false;
-    RAWINPUTDEVICE saved_{};
     HWND target_ = nullptr;
 };
 
@@ -1450,198 +1565,226 @@ void VISE_CALL on_hud(void* /*user*/, const vise_draw_api_v1* draw)
                            c.a, align);
     };
 
+    // Janela (a janela É o painel — não há cabeçalho/rodapé fixo
+    // separado no draw nativo: são fileiras desenhadas dentro dela).
+    // A borda é desenhada por último (depois das faixas), para ficar
+    // por cima dos preenchimentos.
+    rect(kWinX, kWinY, kWinW, kWinH, kColWinBg, 8.0f);
+
     // Estado lido (só atomics + duplos buffers — sem lock, sem log).
     const int fonte = g_state.fonte.load(std::memory_order_relaxed);
     const bool sounding = g_state.sounding.load(std::memory_order_relaxed);
     const bool pan = g_state.pan_invert.load(std::memory_order_relaxed);
     const int volume = g_state.volume.load(std::memory_order_relaxed);
     const bool audio_ok = g_state.audio_seen.load(std::memory_order_relaxed);
-    const int tab = g_state.tab.load(std::memory_order_relaxed);
+    const int hov = g_state.hover_action.load(std::memory_order_relaxed);
     const int tidx = g_state.track_idx.load(std::memory_order_relaxed);
     const int nidx = g_state.notice_idx.load(std::memory_order_relaxed);
-    const float mx = g_state.mouse_x.load(std::memory_order_relaxed);
-    const float my = g_state.mouse_y.load(std::memory_order_relaxed);
-    float ox, oy;
-    window_origin(ox, oy);
+    const int tab = g_state.tab.load(std::memory_order_relaxed);
 
-    // Tudo abaixo usa coordenadas relativas ao painel.
-    const auto box = [&](float x, float y, float w, float h, Rgba c,
-                         float r) { rect(ox + x, oy + y, w, h, c, r); };
-    const auto outline = [&](float x, float y, float w, float h, Rgba c,
-                             float r) {
-        if (draw->draw_rect_outline != nullptr)
-            draw->draw_rect_outline(draw->ctx, ox + x, oy + y, w, h, c.r, c.g,
-                                    c.b, c.a, r, 1.0f);
-    };
-    const auto width_of = [&](const char* str, float size) {
-        float tw = 0.0f, th = 0.0f;
+    // Rótulo centralizado num botão (mede o texto — o align CENTER do
+    // draw não documenta se x é centro ou borda, então não confio).
+    const auto btn_label = [&](float x, float y, float w, float h,
+                               const char* label, float size) {
         if (draw->measure_text_px != nullptr) {
-            const vise_str_view_t v{str, std::strlen(str)};
-            draw->measure_text_px(draw->ctx, v, size, VISE_TEXT_WEIGHT_BOLD,
-                                  &tw, &th);
+            const vise_str_view_t lbl{label,
+                                      static_cast<size_t>(std::strlen(label))};
+            float tw = 0.0f, th = 0.0f;
+            draw->measure_text_px(draw->ctx, lbl, size,
+                                  VISE_TEXT_WEIGHT_BOLD, &tw, &th);
+            text_px(x + (w - tw) * 0.5f, y + (h - th) * 0.5f, label, size,
+                    VISE_TEXT_WEIGHT_BOLD, kColText, VISE_TEXT_ALIGN_LEFT);
         } else {
-            tw = 0.5f * size * static_cast<float>(std::strlen(str));
+            text_px(x + 8.0f, y + (h - size) * 0.5f, label, size,
+                    VISE_TEXT_WEIGHT_BOLD, kColText, VISE_TEXT_ALIGN_LEFT);
         }
-        return tw;
     };
-    const auto label = [&](float x, float y, const char* str, float size,
-                           Rgba c) {
-        text_px(ox + x, oy + y, str, size, VISE_TEXT_WEIGHT_BOLD, c,
-                VISE_TEXT_ALIGN_LEFT);
+    // Texto alinhado à direita (rodapé) — mede quando dá, senão x fixo.
+    const auto text_right = [&](float right_x, float y, const char* s,
+                                float size, Rgba c) {
+        if (draw->measure_text_px != nullptr) {
+            const vise_str_view_t v{s, std::strlen(s)};
+            float tw = 0.0f, th = 0.0f;
+            draw->measure_text_px(draw->ctx, v, size,
+                                  VISE_TEXT_WEIGHT_REGULAR, &tw, &th);
+            text_px(right_x - tw, y, s, size, VISE_TEXT_WEIGHT_REGULAR, c,
+                    VISE_TEXT_ALIGN_LEFT);
+        } else {
+            text_px(right_x - 110.0f, y, s, size, VISE_TEXT_WEIGHT_REGULAR,
+                    c, VISE_TEXT_ALIGN_LEFT);
+        }
     };
-    const auto centered = [&](float x, float y, float w, const char* str,
-                              float size, Rgba c) {
-        label(x + (w - width_of(str, size)) * 0.5f, y, str, size, c);
-    };
-    const auto hovered = [&](float x, float y, float w, float h) {
-        return point_in_rect(mx, my, ox + x, oy + y, w, h);
-    };
-    // Botão com texto; on = preenchido de azul.
+    // Botão em pílula (rounding = metade da altura — o mais perto de
+    // um botão redondo que o draw_rect permite). Cores explícitas:
+    // normal, azul (ação principal/ativo) ou vermelho/verde (inverter).
     const auto button = [&](float x, float y, float w, float h,
-                            const char* str, bool on) {
-        const Rgba bg = on ? kColAccent
-                           : (hovered(x, y, w, h) ? kColBtnHover : kColBtn);
-        box(x, y, w, h, bg, 8.0f);
-        if (!on) outline(x, y, w, h, kColBorder, 8.0f);
-        centered(x, y + (h - 16.0f) * 0.5f, w, str, 16.0f, kColText);
+                            const char* label, float size, UiAction a,
+                            Rgba base, Rgba hov_c) {
+        const bool is_hov = hov == static_cast<int>(a);
+        rect(x, y, w, h, is_hov ? hov_c : base, h * 0.5f);
+        btn_label(x, y, w, h, label, size);
     };
-    // Botão redondo (cantos com raio = metade) + ícone.
-    const auto circle = [&](float x, float y, float d, Rgba c) {
-        box(x, y, d, d, c, d * 0.5f);
-    };
-    // Triângulo cheio, fatiado em retângulos de 1 px. dir: +1 >, -1 <.
-    const auto tri = [&](float cx, float cy, float s, int dir) {
-        for (float i = -s; i <= s; i += 1.0f) {
-            const float len = 1.6f * s * (1.0f - std::fabs(i) / s);
-            const float x = dir > 0 ? cx - 0.7f * s : cx + 0.7f * s - len;
-            box(x, cy + i, len, 1.2f, kColText, 0.0f);
-        }
-    };
-    const auto transport = [&](float x, float y, float d, int kind) {
-        const bool main = kind == 0;
-        circle(x, y, d, main ? kColAccent
-                             : (hovered(x, y, d, d) ? kColBtnHover : kColBtn));
-        const float cx = x + d * 0.5f, cy = y + d * 0.5f;
-        if (kind == 0 && sounding) {
-            box(cx - 8, cy - 10, 5, 20, kColText, 1);
-            box(cx + 3, cy - 10, 5, 20, kColText, 1);
-        } else if (kind == 0) {
-            tri(cx + 2, cy, 11, 1);
-        } else if (kind == 1) {  // anterior
-            box(cx - 10, cy - 8, 3, 16, kColText, 1);
-            tri(cx + 2, cy, 8, -1);
-        } else if (kind == 2) {  // próxima
-            box(cx + 7, cy - 8, 3, 16, kColText, 1);
-            tri(cx - 2, cy, 8, 1);
-        } else if (kind == 3) {  // parar
-            box(cx - 8, cy - 8, 16, 16, kColText, 2);
-        } else {  // atualizar: anel + seta
-            box(cx - 9, cy - 9, 18, 18, kColText, 9);
-            box(cx - 6, cy - 6, 12, 12,
-                hovered(x, y, d, d) ? kColBtnHover : kColBtn, 6);
-            tri(cx + 8, cy - 6, 5, 1);
-        }
+    // Aba: azul quando ativa, transparente (cor da faixa) quando não.
+    const auto button_tab = [&](float x, float y, float w, float h,
+                                const char* label, UiAction a, bool active) {
+        const bool is_hov = hov == static_cast<int>(a);
+        const Rgba bc = active ? (is_hov ? kColAccentHi : kColAccent)
+                               : (is_hov ? kColPanel3 : kColTabsBg);
+        rect(x, y, w, h, bc, 8.0f);
+        btn_label(x, y, w, h, label, 15.0f);
     };
 
     char buf[256];
-    const char* track = g_state.track_text[tidx][0] != '\0'
-                            ? g_state.track_text[tidx]
-                            : "Nenhuma faixa";
-    // Painel + cabeçalho.
-    box(0, 0, kWinW, kWinH, kColWinBg, 16.0f);
-    box(0, 0, kWinW, kHeadH, kColTitleBg, 16.0f);
-    box(18, 13, 44, 44, kColAccent, 10.0f);
-    box(29, 30, 5, 18, kColText, 2);
-    box(38, 22, 5, 26, kColText, 2);
-    box(47, 34, 5, 14, kColText, 2);
-    label(76, 12, "MUSE SOUND3D", 27.0f, kColText);
-    label(77, 45, "SOM NA CAIXA", 12.0f, kColMuted);
-    button(600, 16, 132, 38, "BLUETOOTH", fonte == 0);
-    button(736, 16, 124, 38, "PENDRIVE", fonte != 0);
-    button(880, 16, 40, 38, "X", false);
-    // Abas.
-    box(0, kHeadH, kWinW, kTabsH, kColTabsBg, 0.0f);
-    button(14, 77, 130, 38, "TOCANDO", tab == 0);
-    button(150, 77, 130, 38, "SEÇÕES", tab == 1);
-    button(286, 77, 140, 38, "LUZES LED", tab == 2);
-    std::snprintf(buf, sizeof buf, "%s", audio_ok ? "Som conectado"
-                                                  : "Som ausente");
-    circle(790, 92, 9, audio_ok ? kColBtnOnHover : kColWarn);
-    label(808, 88, buf, 15.0f, kColText);
+    // --- Cabeçalho: logo azul + título + modo BLUETOOTH/PENDRIVE. ---
+    rect(kWinX, kWinY, kWinW, kHeadH, kColHeadBg, 8.0f);
+    rect(kWinX, kWinY + kHeadH - 1.0f, kWinW, 1.0f, kColLineSoft, 0.0f);
+    rect(kLogoX, kLogoY, kLogoS, kLogoS, kColAccent, 10.0f);
+    btn_label(kLogoX, kLogoY, kLogoS, kLogoS, "M", 20.0f);
+    text_px(kTitleX, kTitleY, "MuseSound3D", 22.0f, VISE_TEXT_WEIGHT_BOLD,
+            kColText, VISE_TEXT_ALIGN_LEFT);
+    text_px(kTitleX, kSubY, "SOM NA CAIXA", 11.0f, VISE_TEXT_WEIGHT_BOLD,
+            kColMuted, VISE_TEXT_ALIGN_LEFT);
+    rect(kModeX, kModeY, kModeW, kModeH, kColTabsBg, 10.0f);
+    button(kModeBtX, kModeBtY, kModeBtW, kModeBtH, "BLUETOOTH", 15.0f,
+           UiAction::kSrcSpotify, fonte == 0 ? kColAccent : kColTabsBg,
+           fonte == 0 ? kColAccentHi : kColPanel3);
+    button(kModePdX, kModeBtY, kModePdW, kModeBtH, "PENDRIVE", 15.0f,
+           UiAction::kSrcPasta, fonte == 1 ? kColAccent : kColTabsBg,
+           fonte == 1 ? kColAccentHi : kColPanel3);
+    // --- Abas: Tocando / Seções / Luzes LED (estado local). ---
+    rect(kWinX, kWinY + kHeadH, kWinW, kTabsH, kColTabsBg, 0.0f);
+    rect(kWinX, kWinY + kHeadH + kTabsH - 1.0f, kWinW, 1.0f, kColLineSoft,
+         0.0f);
+    button_tab(kTabTocX, kTabY, kTabTocW, kTabH, "Tocando",
+               UiAction::kTabTocando, tab == 0);
+    button_tab(kTabSecX, kTabY, kTabSecW, kTabH, "Secoes",
+               UiAction::kTabSecoes, tab == 1);
+    button_tab(kTabLedX, kTabY, kTabLedW, kTabH, "Luzes LED",
+               UiAction::kTabLed, tab == 2);
 
-    if (tab == 0) {
-        box(kSideX, 122, 1, kBarY - 122, kColBorder, 0);
-        centered(0, 146, kSideX, "TOCANDO AGORA", 18.0f, kColAccent);
-        // Faixa: recortada pela largura da coluna.
-        if (draw->push_clip_rect == nullptr) {
-            centered(0, 182, kSideX, track, 26.0f, kColText);
-        } else {
-            draw->push_clip_rect(draw->ctx, ox + 20, oy + 176, 560, 40);
-            const float tw = width_of(track, 26.0f);
-            label(tw < 560 ? (kSideX - tw) * 0.5f : 20.0f, 182, track, 26.0f,
-                  kColText);
-            draw->pop_clip_rect(draw->ctx);
-        }
-        std::snprintf(buf, sizeof buf, "Fonte: %s  |  %s",
+    if (tab != 0) {
+        // Placeholder das fatias 2 e 3 — o conteúdo vem nas próximas
+        // versões; a aba já existe para o desenho ficar completo.
+        const char* name = tab == 1 ? "Secoes" : "Luzes LED";
+        text_px(kPadX, 200.0f, name, 24.0f, VISE_TEXT_WEIGHT_BOLD, kColText,
+                VISE_TEXT_ALIGN_LEFT);
+        text_px(kPadX, 240.0f, "Em breve", 16.0f, VISE_TEXT_WEIGHT_REGULAR,
+                kColMuted, VISE_TEXT_ALIGN_LEFT);
+        text_px(kPadX, 268.0f, "Esta secao chega na proxima versao do menu.",
+                14.0f, VISE_TEXT_WEIGHT_REGULAR, kColMuted,
+                VISE_TEXT_ALIGN_LEFT);
+    } else {
+        // --- TOCANDO: título grande + "Fonte:" + transporte + álbuns
+        // + inverter + barra do player. ---
+        text_px(kPadX, kKickY, "TOCANDO AGORA", 12.0f,
+                VISE_TEXT_WEIGHT_BOLD, kColMuted, VISE_TEXT_ALIGN_LEFT);
+        text_px(kPadX, kBigTitleY, fonte == 0 ? "Bluetooth" : "Pendrive",
+                30.0f, VISE_TEXT_WEIGHT_BOLD, kColText, VISE_TEXT_ALIGN_LEFT);
+        std::snprintf(buf, sizeof buf, "Fonte: %s  —  %s",
                       fonte == 0 ? "Spotify" : "Pendrive",
                       sounding ? "Tocando" : "Pausado");
-        centered(0, 224, kSideX, buf, 15.0f, kColMuted);
-        transport(166, 262, 50, 4);
-        transport(226, 262, 50, 1);
-        transport(286, 258, 58, 0);
-        transport(354, 262, 50, 3);
-        transport(414, 262, 50, 2);
-        button(112, 336, 190, 44, "« Álbum anterior", false);
-        button(312, 336, 190, 44, "Próximo álbum »", false);
-        circle(532, 138, 46, pan ? kColBtnOn : kColDanger);
-        centered(532, 152, 46, "L/R", 15.0f, kColText);
-        // Coluna lateral.
-        label(620, 140, "SEÇÕES", 15.0f, kColMuted);
-        const char* names[4] = {"Caixas", "Alto-falantes", "Portas e carga",
-                                "Diagnóstico"};
-        for (int i = 0; i < 4; ++i) {
-            const float y = 168.0f + 72.0f * static_cast<float>(i);
-            box(620, y, 300, 62,
-                hovered(620, y, 300, 62) ? kColBtnHover : kColBtn, 10.0f);
-            label(636, y + 12, names[i], 17.0f, kColText);
-            label(636, y + 37, "Próxima etapa", 13.0f, kColMuted);
-            label(894, y + 19, "›", 22.0f, kColAccent);
+        text_px(kPadX, kMetaY, buf, 15.0f, VISE_TEXT_WEIGHT_REGULAR,
+                kColText, VISE_TEXT_ALIGN_LEFT);
+        // Transporte: 5 pílulas (Atualizar | faixa anterior |
+        // Tocar/Pausar | Parar | próxima faixa). Rótulos em texto: o
+        // draw não tem os glifos ▶ ⏮ ↻ ■ nem botão redondo (ver o
+        // ESTUDO.md §6 — o preview também não reproduz o slider azul
+        // com bolinha branca nem o título itálico).
+        button(kTrRefreshX, kTrY, kTrRefreshW, kTrH, "Atualizar", 15.0f,
+               UiAction::kRefresh, kColBtn, kColBtnHover);
+        button(kTrPrevX, kTrY, kTrPrevW, kTrH, "|<<", 18.0f, UiAction::kPrev,
+               kColBtn, kColBtnHover);
+        button(kTrPlayX, kTrY, kTrPlayW, kTrH, sounding ? "||" : ">",
+               20.0f, UiAction::kPlayPause, kColAccent, kColAccentHi);
+        button(kTrStopX, kTrY, kTrStopW, kTrH, "Parar", 15.0f, UiAction::kStop,
+               kColBtn, kColBtnHover);
+        button(kTrNextX, kTrY, kTrNextW, kTrH, ">>|", 18.0f, UiAction::kNext,
+               kColBtn, kColBtnHover);
+        // Álbuns (só MP3 — o calço recusa no Spotify e avisa).
+        button(kAlbX1, kAlbY, kAlbW, kAlbH, "<< Album anterior", 15.0f,
+               UiAction::kAlbumPrev, kColBtn, kColBtnHover);
+        button(kAlbX2, kAlbY, kAlbW, kAlbH, "Proximo album >>", 15.0f,
+               UiAction::kAlbumNext, kColBtn, kColBtnHover);
+        // Inverter lados (som): vermelho desligado, verde ligado.
+        button(kInvX, kInvY, kInvW, kInvH,
+               pan ? "Inverter lados: ON" : "Inverter lados: OFF", 15.0f,
+               UiAction::kPanInvert, pan ? kColBtnOn : kColBtnOff,
+               pan ? kColBtnOnHover : kColBtnOffHover);
+        // Barra do player: capa + faixa + volume -/barra/+/% (sem
+        // artista nem capa de verdade — não há fonte de dados).
+        rect(kPadX, kPbY, kContentW, kPbH, kColPanel2, 10.0f);
+        rect(kCoverX, kCoverY, kCoverS, kCoverS, kColAccent, 8.0f);
+        btn_label(kCoverX, kCoverY, kCoverS, kCoverS, "M", 20.0f);
+        // Faixa atual (do ms3d:status; vazio até o primeiro chegar) —
+        // truncada para caber entre a capa e o volume.
+        char track_short[40];
+        std::snprintf(track_short, sizeof track_short, "%s",
+                      g_state.track_text[tidx]);
+        if (std::strlen(track_short) > 30) {
+            track_short[27] = '.';
+            track_short[28] = '.';
+            track_short[29] = '.';
+            track_short[30] = '\0';
         }
-    } else {
-        centered(0, 260, kWinW, tab == 1 ? "SEÇÕES" : "LUZES LED", 28.0f,
-                 kColAccent);
-        centered(0, 306, kWinW, "Esta tela vem nas próximas etapas.", 16.0f,
-                 kColMuted);
+        text_px(kTrackX, kTrackY, track_short, 15.0f,
+                VISE_TEXT_WEIGHT_REGULAR, kColText, VISE_TEXT_ALIGN_LEFT);
+        // Volume: - [barra] + (passos de 10, 0–150%).
+        button(kVolMinusX, kVolMinusY, kVolMinusW, kVolMinusH, "-", 20.0f,
+               UiAction::kVolMinus, kColBtn, kColBtnHover);
+        button(kVolPlusX, kVolMinusY, kVolPlusW, kVolMinusH, "+", 20.0f,
+               UiAction::kVolPlus, kColBtn, kColBtnHover);
+        rect(kVolBarX, kVolBarY, kVolBarW, kVolBarH, kColBtn, 4.0f);
+        rect(kVolBarX, kVolBarY,
+             kVolBarW * (volume < 0 ? 0.0f : (volume > 150 ? 1.0f
+                                                          : volume / 150.0f)),
+             kVolBarH, kColAccent, 4.0f);
+        std::snprintf(buf, sizeof buf, "%d%%", volume);
+        text_px(kVolPctX, kVolPctY, buf, 14.0f, VISE_TEXT_WEIGHT_REGULAR,
+                kColText, VISE_TEXT_ALIGN_LEFT);
     }
 
-    // Barra de player.
-    box(0, kBarY, kWinW, kBarH, kColTabsBg, 0.0f);
-    box(18, 498, 52, 52, kColBtnHover, 10.0f);
-    if (draw->push_clip_rect != nullptr)
-        draw->push_clip_rect(draw->ctx, ox + 82, oy + 498, 232, 52);
-    label(82, 505, track, 15.0f, kColText);
-    label(82, 529, fonte == 0 ? "Spotify" : "Pendrive", 13.0f, kColMuted);
-    if (draw->pop_clip_rect != nullptr) draw->pop_clip_rect(draw->ctx);
-    transport(330, 502, 44, 1);
-    transport(384, 497, 54, 0);
-    transport(448, 502, 44, 2);
-    label(540, 516, "VOL", 15.0f, kColMuted);
-    button(590, 504, 40, 40, "-", false);
-    button(826, 504, 40, 40, "+", false);
-    const float fill = volume < 0 ? 0.0f
-                                  : (volume > 150 ? 1.0f : volume / 150.0f);
-    box(642, 520, 172, 8, kColBtnHover, 4.0f);
-    box(642, 520, 172 * fill, 8, kColAccent, 4.0f);
-    circle(642 + 172 * fill - 10, 514, 20, kColText);
-    std::snprintf(buf, sizeof buf, "%d%%", volume);
-    label(878, 516, buf, 16.0f, kColAccent);
-    // Rodapé.
-    std::snprintf(buf, sizeof buf, "Última ação: %s",
+    // --- Rodapé: última ação (ms3d:notice) + diagnóstico + F4. ---
+    rect(kPadX, kFootDivY, kContentW, 1.0f, kColLineSoft, 0.0f);
+    char last_short[48];
+    std::snprintf(last_short, sizeof last_short, "%s",
                   g_state.last_notice[nidx][0] != '\0'
                       ? g_state.last_notice[nidx]
-                      : "menu aberto");
-    label(18, kFootY + 11, buf, 13.0f, kColMuted);
-    label(778, kFootY + 11, "F4 fecha  |  painel v6.1", 13.0f, kColMuted);
+                      : (audio_ok ? "menu aberto"
+                                  : "sem resposta do mod de som"));
+    if (std::strlen(last_short) > 44) {
+        last_short[41] = '.';
+        last_short[42] = '.';
+        last_short[43] = '.';
+        last_short[44] = '\0';
+    }
+    std::snprintf(buf, sizeof buf, "Ultima acao: %s", last_short);
+    text_px(kPadX, kFoot1Y, buf, 13.0f, VISE_TEXT_WEIGHT_REGULAR, kColMuted,
+            VISE_TEXT_ALIGN_LEFT);
+    std::snprintf(buf, sizeof buf, "F4 fecha  —  v%s", kVersion);
+    text_right(kPadX + kContentW, kFoot1Y, buf, 13.0f, kColMuted);
+    std::snprintf(buf, sizeof buf,
+                  "Som: %s  —  ViceHook: %s  —  raw: %s  —  cliques: %llu "
+                  "(fora: %llu)  —  ui_cmd: %llu",
+                  audio_ok ? "ok" : "ausente (verifique o MuseSound3DBox.asi)",
+                  g_state.vicehook_present.load(std::memory_order_relaxed)
+                      ? "sim"
+                      : "nao",
+                  g_state.raw_capture_active.load(std::memory_order_relaxed)
+                      ? "ativo"
+                      : "off",
+                  static_cast<unsigned long long>(
+                      g_state.clicks.load(std::memory_order_relaxed)),
+                  static_cast<unsigned long long>(
+                      g_state.clicks_missed.load(std::memory_order_relaxed)),
+                  static_cast<unsigned long long>(
+                      g_state.ev_tx.load(std::memory_order_relaxed)));
+    text_px(kPadX, kFoot2Y, buf, 13.0f, VISE_TEXT_WEIGHT_REGULAR, kColMuted,
+            VISE_TEXT_ALIGN_LEFT);
+    // Borda por último (por cima das faixas).
+    if (draw->draw_rect_outline != nullptr)
+        draw->draw_rect_outline(draw->ctx, kWinX, kWinY, kWinW, kWinH,
+                                kColBorder.r, kColBorder.g, kColBorder.b,
+                                kColBorder.a, 8.0f, 1.5f);
 
     // Cursor de software (modo 1 ou 2): setinha desenhada na posição do
     // mouse. É o "equivalente" do ShowCursor se o cursor do SO não
@@ -1673,6 +1816,7 @@ void VISE_CALL on_hud(void* /*user*/, const vise_draw_api_v1* draw)
 void open_menu()
 {
     g_state.menu_open.store(true, std::memory_order_relaxed);
+    g_state.tab.store(0, std::memory_order_relaxed);  // v0.2.1: sempre abre em Tocando
     g_mouse_hook.set_menu_open(true);
     if (g_state.vicehook_present.load(std::memory_order_relaxed)) {
         block_rearm();
@@ -1689,12 +1833,20 @@ void open_menu()
     // primária — prova no binário do runner). Registra o mouse
     // (INPUTSINK, com a JANELA SÓ-DE-MENSAGENS como alvo — a v0.1.3
     // usava hwnd NULL e falhava com 87 em todas as aberturas): a
-    // thread dedicada de raw input do jogo PAUSA. Fail-open: se
-    // falhar, AVISO no log e o menu segue — o MsgHook abaixo continua
-    // como segunda camada.
+    // thread dedicada de raw input do jogo PAUSA. v0.2.1: a janela
+    // nasce AQUI, um ciclo por abertura (ver o comentário da seção
+    // da janela) — a destruição dela no close_menu() é o gatilho de
+    // retomada do binário. Fail-open: se falhar, AVISO no log e o
+    // menu segue — o MsgHook abaixo continua como segunda camada.
     DWORD raw_err = 0;
-    if (g_raw_capture.acquire(raw_err, g_raw_hwnd)) {
+    if (!create_raw_window()) {
+        g_state.raw_capture_active.store(false, std::memory_order_relaxed);
+        log_line("menu: camera: AVISO janela de raw input FALHOU — "
+                 "câmera sem trava dedicada (WM_INPUT segue como 2a camada)");
+    } else if (g_raw_capture.acquire(raw_err, g_raw_hwnd)) {
         g_state.raw_capture_active.store(true, std::memory_order_relaxed);
+        log_line("menu: camera: janela de raw input criada (HWND_MESSAGE "
+                 "— ciclo por abertura)");
         log_line("menu: camera: raw input REGISTRADO (RIDEV_INPUTSINK, "
                  "janela de mensagens — thread dedicada do runner PAUSADA)");
     } else {
@@ -1711,17 +1863,34 @@ void open_menu()
     // WndProc do jogo ver — é para onde o olhar cai quando a thread
     // dedicada para (fallback da bomba da janela). Fail-open: se
     // falhar, o log avisa e o menu segue (a câmera pode mexer).
+    // v0.2.1: o AVISO diz QUAL passo falhou + fg/tid/pid + objetos
+    // USER (o 1158 do teste v0.2.0 é a quota de USER). O alvo é a
+    // janela em primeiro plano AGORA — o F4 só dispara quando ela já
+    // é do jogo (o gate fg_is_game no on_tick), então guardar a
+    // janela no init não ajudaria (podia ser o launcher/console).
     const HWND fg = GetForegroundWindow();
     DWORD tid = 0;
-    if (fg != nullptr) tid = GetWindowThreadProcessId(fg, nullptr);
-    if (fg != nullptr && tid != 0 && g_msg_hook.install(fg, tid)) {
+    DWORD pid = 0;
+    if (fg != nullptr) tid = GetWindowThreadProcessId(fg, &pid);
+    MsgHook::InstallError herr;
+    if (fg != nullptr && tid != 0 && g_msg_hook.install(fg, tid, &herr)) {
         log_line("menu: camera: WH_GETMESSAGE instalado (WM_INPUT do "
                  "mouse comido — a câmera não pode se mexer)");
     } else {
-        log_line("menu: camera: AVISO WH_GETMESSAGE falhou "
-                 "(GetLastError=" +
-                 std::to_string(GetLastError()) +
-                 ") — câmera SEM trava");
+        char buf[320];
+        std::snprintf(buf, sizeof buf,
+                      "menu: camera: AVISO WH_GETMESSAGE falhou (passo=%s "
+                      "GetLastError=%lu fg=0x%p tid=%lu pid=%lu user=%lu) — "
+                      "câmera SEM trava",
+                      herr.step == 0   ? "GetModuleHandleExW"
+                      : herr.step == 1 ? "SetWindowsHookExW"
+                                       : "sem fg/tid",
+                      static_cast<unsigned long>(herr.err),
+                      static_cast<void*>(fg),
+                      static_cast<unsigned long>(tid),
+                      static_cast<unsigned long>(pid),
+                      static_cast<unsigned long>(user_object_count()));
+        log_line(buf);
     }
     cursor_show();
     log_line("menu: menu ABERTO — viewport " +
@@ -1741,18 +1910,41 @@ void close_menu()
              "(expira em <=500 ms)");
     // v0.1.3: desregistra o raw input (RIDEV_REMOVE) — a thread
     // dedicada do runner retoma e a câmera volta a se mexer normal no
-    // mesmo instante.
+    // mesmo instante. v0.2.1: o DESREGISTRADO (com a contagem de
+    // registros restantes) e o AVISO de falha são logados dentro de
+    // release() — o retorno passou a ser checado.
     if (g_raw_capture.active()) {
-        const std::string result = g_raw_capture.release();
+        if (g_raw_capture.release()) {
+            g_state.raw_capture_active.store(false,
+                                             std::memory_order_relaxed);
+        }
+    }
+    // v0.2.1 (3c): DESTRÓI a janela do ciclo — é o gatilho de retomada
+    // que o binário descreve ("after temporary window closed"). Se o
+    // REMOVE falhou, a janela morre com o registro (o sistema remove
+    // o registro da janela destruída) — limpa o estado para o próximo
+    // ciclo registrar de novo. Se a janela NÃO morreu, raw= continua
+    // como estava (verdade) e o próximo fechamento tenta de novo.
+    if (g_raw_hwnd != nullptr && destroy_raw_window()) {
+        g_raw_capture.on_target_destroyed();
         g_state.raw_capture_active.store(false, std::memory_order_relaxed);
-        log_line("menu: camera: raw input: " + result);
+        log_line("menu: camera: janela de raw input destruida "
+                 "(HWND_MESSAGE — thread dedicada do runner retoma)");
     }
     // v0.1.2: desinstala o gancho WH_GETMESSAGE — o WM_INPUT volta ao
     // jogo e a câmera volta a se mexer normal no mesmo instante.
+    // v0.2.1: o retorno é checado (antes era ignorado — se falhasse,
+    // o gancho ficava instalado e o handle se perdia).
     if (g_msg_hook.installed()) {
-        g_msg_hook.uninstall();
-        log_line("menu: camera: WH_GETMESSAGE desinstalado (WM_INPUT "
-                 "volta ao jogo — a câmera volta a se mexer)");
+        if (g_msg_hook.uninstall()) {
+            log_line("menu: camera: WH_GETMESSAGE desinstalado (WM_INPUT "
+                     "volta ao jogo — a câmera volta a se mexer)");
+        } else {
+            log_line("menu: camera: AVISO WH_GETMESSAGE NAO desinstalou "
+                     "(GetLastError=" +
+                     std::to_string(g_msg_hook.last_uninstall_err()) +
+                     ") — gancho mantido p/ tentar de novo");
+        }
     }
     cursor_hide();
 }
@@ -1788,7 +1980,8 @@ void drain_press_events(HWND fg, bool fg_is_game)
                       ev.menu_open ? "aberto" : "fechado", cx, cy);
         log_line(buf);
         if (ev.menu_open) {
-            const UiAction hit = hit_test_ui(cx, cy);
+            const UiAction hit = hit_test_ui(
+                cx, cy, g_state.tab.load(std::memory_order_relaxed));
             if (hit != UiAction::kNone) {
                 g_state.clicks.fetch_add(1, std::memory_order_relaxed);
                 dispatch_ui_action(hit, cx, cy);
@@ -1874,7 +2067,8 @@ void VISE_CALL on_tick(void* /*user*/, double dt_seconds)
             }
             const UiAction hov = hit_test_ui(
                 g_state.mouse_x.load(std::memory_order_relaxed),
-                g_state.mouse_y.load(std::memory_order_relaxed));
+                g_state.mouse_y.load(std::memory_order_relaxed),
+                g_state.tab.load(std::memory_order_relaxed));
             g_state.hover_action.store(static_cast<int>(hov),
                                        std::memory_order_relaxed);
         }
@@ -1920,7 +2114,8 @@ void VISE_CALL on_tick(void* /*user*/, double dt_seconds)
                     g_state.mouse_x.load(std::memory_order_relaxed);
                 const float my =
                     g_state.mouse_y.load(std::memory_order_relaxed);
-                const UiAction hit = hit_test_ui(mx, my);
+                const UiAction hit = hit_test_ui(
+                    mx, my, g_state.tab.load(std::memory_order_relaxed));
                 if (hit != UiAction::kNone) {
                     g_state.clicks.fetch_add(1, std::memory_order_relaxed);
                     dispatch_ui_action(hit, mx, my);
@@ -1954,7 +2149,7 @@ void VISE_CALL on_tick(void* /*user*/, double dt_seconds)
             buf, sizeof buf,
             "menu: status | menu=%s cliques=%llu fora=%llu botao_visto=%llu "
             "mouse=(%.0f,%.0f) vicehook=%s bloqueio=%s ll_comidos=%llu "
-            "leitor=%s wm_in=%llu/%llu dx=%llu raw=%s f4=%llu debounce=%llu "
+            "leitor=%s wm_in=%llu/%llu dx=%llu raw=%s user=%lu f4=%llu debounce=%llu "
             "cursor_ctr=%d ponte=%s ev_tx=%llu ev_rx=%llu fonte=%s vol=%d som=%s",
             g_state.menu_open.load(std::memory_order_relaxed) ? "aberto"
                                                               : "fechado",
@@ -1985,6 +2180,7 @@ void VISE_CALL on_tick(void* /*user*/, double dt_seconds)
             g_state.raw_capture_active.load(std::memory_order_relaxed)
                 ? "ativo"
                 : "off",
+            static_cast<unsigned long>(user_object_count()),
             static_cast<unsigned long long>(
                 g_state.f4_count.load(std::memory_order_relaxed)),
             static_cast<unsigned long long>(
@@ -2028,7 +2224,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 
         const int mode = read_cursor_mode(g_dll_dir);
         g_state.cursor_mode.store(mode, std::memory_order_relaxed);
-        log_line("MuseSound3DMenu v0.2.0 inicializado (menu nativo "
+        log_line("MuseSound3DMenu v0.2.1 inicializado (menu nativo "
                  "integrado — F4 abre/fecha; sem Insert, sem F6; clique por "
                  "evento LL; câmera por raw input + WM_INPUT; ponte "
                  "ms3d:ui_cmd -> calço .luau)");
@@ -2054,16 +2250,12 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
                      "cai para o poll (bit 0)");
         }
 
-        // v0.2.0: janela só-de-mensagens (alvo do registro de raw
-        // input — sem ela o INPUTSINK falha com 87, como na v0.1.3).
-        // Fail-open: sem a janela, a trava de câmera cai para o
-        // MsgHook.
-        if (create_raw_window()) {
-            log_line("menu: janela de raw input criada (HWND_MESSAGE)");
-        } else {
-            log_line("menu: AVISO janela de raw input FALHOU — câmera "
-                     "sem trava dedicada");
-        }
+        // v0.2.1: a janela só-de-mensagens (alvo do registro de raw
+        // input — sem ela o INPUTSINK falha com 87, como na v0.1.3)
+        // NÃO é mais criada aqui: ela nasce no open_menu() e morre no
+        // close_menu(), um ciclo por abertura (o gatilho de retomada
+        // da thread do runner é fechar a janela-alvo). Sem ela, a
+        // trava de câmera cai para o MsgHook.
 
         // v0.2.0: PONTE com o mod. Assina os 3 eventos que o calço e o
         // plugin emitem; o menu emite ms3d:ui_cmd no tick. Fail-open:
@@ -2127,10 +2319,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         g_host = api;
         g_registered = true;
         log_line("menu: init OK — aperte F4 no jogo");
-        // Som por último: depois das thread dele subir, o init não falha.
-        if (const auto st = ms3d_audio_init(host, info); st != VISE_OK)
-            log_line("menu: AVISO motor de som nao iniciou (status " +
-                     std::to_string(static_cast<int>(st)) + ")");
         return VISE_OK;
     } catch (...) {
         g_mouse_hook.shutdown();
@@ -2141,7 +2329,6 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
 {
-    ms3d_audio_shutdown(host);
     try {
         if (!g_registered || host != g_host.get()) return;
         // Ordem: fecha o menu (cursor + bloqueio + gancho WM_INPUT) e
