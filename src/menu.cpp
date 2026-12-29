@@ -1327,6 +1327,17 @@ class RawMouseCapture {
             g_state.raw_capture_fail.fetch_add(1, std::memory_order_relaxed);
             return false;
         }
+        // Guarda o registro de mouse do JOGO antes de tomar o lugar dele
+        // (só existe um por processo).
+        RAWINPUTDEVICE cur{};
+        if (find_mouse(cur)) {
+            if (cur.hwndTarget != target) {
+                saved_ = cur;
+                has_saved_ = true;
+            }
+        } else {
+            has_saved_ = false;
+        }
         RAWINPUTDEVICE rid{};
         rid.usUsagePage = 0x01;  // Generic Desktop Controls
         rid.usUsage = 0x02;      // Mouse
@@ -1343,26 +1354,57 @@ class RawMouseCapture {
         return false;
     }
 
-    // Desregistra (RIDEV_REMOVE, mesmo hwnd do registro). Idempotente;
-    // best-effort no fechamento (se falhar, a thread do runner retoma
-    // pelo fallback da bomba da janela — o jogo não fica sem mouse).
-    void release()
+    // Devolve o mouse ao jogo. Retorna o texto para o log.
+    std::string release()
     {
-        if (!active_) return;
+        if (!active_) return {};
+        RAWINPUTDEVICE cur{};
+        if (find_mouse(cur) && cur.hwndTarget != target_) {
+            active_ = false;
+            target_ = nullptr;
+            return "o jogo ja tinha se registrado de novo (mantido)";
+        }
         RAWINPUTDEVICE rid{};
-        rid.usUsagePage = 0x01;
-        rid.usUsage = 0x02;
-        rid.dwFlags = RIDEV_REMOVE;
-        rid.hwndTarget = target_;
-        RegisterRawInputDevices(&rid, 1, sizeof rid);
+        if (has_saved_) {
+            rid = saved_;
+        } else {
+            rid.usUsagePage = 0x01;
+            rid.usUsage = 0x02;
+            rid.dwFlags = RIDEV_REMOVE;
+            rid.hwndTarget = nullptr;  // obrigatório com RIDEV_REMOVE
+        }
+        if (!RegisterRawInputDevices(&rid, 1, sizeof rid)) {
+            // Continua "ativo": o próximo fechamento tenta de novo.
+            return "FALHOU ao devolver (GetLastError=" +
+                   std::to_string(GetLastError()) + ")";
+        }
         active_ = false;
         target_ = nullptr;
+        return has_saved_ ? "registro do jogo restaurado"
+                          : "registro removido (jogo nao tinha um)";
     }
 
     bool active() const { return active_; }
 
   private:
+    static bool find_mouse(RAWINPUTDEVICE& out)
+    {
+        RAWINPUTDEVICE list[16]{};
+        UINT count = 16;
+        const UINT n = GetRegisteredRawInputDevices(list, &count, sizeof list[0]);
+        if (n == static_cast<UINT>(-1)) return false;
+        for (UINT i = 0; i < n; ++i) {
+            if (list[i].usUsagePage == 0x01 && list[i].usUsage == 0x02) {
+                out = list[i];
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool active_ = false;
+    bool has_saved_ = false;
+    RAWINPUTDEVICE saved_{};
     HWND target_ = nullptr;
 };
 
@@ -1701,10 +1743,9 @@ void close_menu()
     // dedicada do runner retoma e a câmera volta a se mexer normal no
     // mesmo instante.
     if (g_raw_capture.active()) {
-        g_raw_capture.release();
+        const std::string result = g_raw_capture.release();
         g_state.raw_capture_active.store(false, std::memory_order_relaxed);
-        log_line("menu: camera: raw input DESREGISTRADO (RIDEV_REMOVE "
-                 "— thread dedicada do runner retoma)");
+        log_line("menu: camera: raw input: " + result);
     }
     // v0.1.2: desinstala o gancho WH_GETMESSAGE — o WM_INPUT volta ao
     // jogo e a câmera volta a se mexer normal no mesmo instante.
