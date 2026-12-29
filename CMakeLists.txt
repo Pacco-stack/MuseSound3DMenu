@@ -45,6 +45,14 @@ if(MSVC)
   target_compile_options(MuseSound3DMenu PRIVATE /W4 /EHsc /permissive- /utf-8)
 endif()
 
+# Motor de som integrado (antes MuseSound3DBox.asi).
+target_sources(MuseSound3DMenu PRIVATE
+  src/audio/audio_plugin.cpp src/audio/audio_log.cpp src/audio/ring.cpp
+  src/audio/config.cpp src/audio/capture.cpp src/audio/dsp.cpp
+  src/audio/beat.cpp src/audio/output.cpp src/audio/mp3/decoder.cpp
+  src/audio/mp3/library.cpp src/audio/mp3/player.cpp)
+target_link_libraries(MuseSound3DMenu PRIVATE winmm ole32 uuid shell32 mmdevapi)
+
 set_target_properties(MuseSound3DMenu PROPERTIES
   PREFIX ""
   SUFFIX ".asi"

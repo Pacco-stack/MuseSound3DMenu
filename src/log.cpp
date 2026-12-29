@@ -17,7 +17,7 @@
 #include <string>
 #include <windows.h>
 
-namespace glsb {
+namespace ms3dm {
 
 namespace {
 bool write_all(HANDLE f, const char* data, size_t len) {
@@ -76,4 +76,4 @@ void Logger::write(const std::string& line) {
     }
 }
 
-}  // namespace glsb
+}  // namespace ms3dm

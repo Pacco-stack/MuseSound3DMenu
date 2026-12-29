@@ -8,7 +8,7 @@
 #include <mutex>
 #include <string>
 
-namespace glsb {
+namespace ms3dm {
 
 class Logger {
 public:
@@ -28,4 +28,4 @@ private:
     std::mutex mutex_;
 };
 
-}  // namespace glsb
+}  // namespace ms3dm

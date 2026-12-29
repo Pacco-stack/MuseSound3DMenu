@@ -304,6 +304,10 @@
 
 #include "log.h"
 
+// Motor de som (antes MuseSound3DBox.asi), em src/audio/.
+vise_status_t ms3d_audio_init(const vise_host_api_v1* host, vise_plugin_info_v1* info);
+void ms3d_audio_shutdown(const vise_host_api_v1* host);
+
 namespace {
 
 // --- Constantes do spike --------------------------------------------------
@@ -533,7 +537,7 @@ inline UiAction hit_test_ui(float px, float py) noexcept
 }
 
 // --- Logger + diretório da DLL ---------------------------------------------
-glsb::Logger g_log;
+ms3dm::Logger g_log;
 
 std::wstring dll_directory()
 {
@@ -2082,6 +2086,10 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         g_host = api;
         g_registered = true;
         log_line("menu: init OK — aperte F4 no jogo");
+        // Som por último: depois das thread dele subir, o init não falha.
+        if (const auto st = ms3d_audio_init(host, info); st != VISE_OK)
+            log_line("menu: AVISO motor de som nao iniciou (status " +
+                     std::to_string(static_cast<int>(st)) + ")");
         return VISE_OK;
     } catch (...) {
         g_mouse_hook.shutdown();
@@ -2092,6 +2100,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
 {
+    ms3d_audio_shutdown(host);
     try {
         if (!g_registered || host != g_host.get()) return;
         // Ordem: fecha o menu (cursor + bloqueio + gancho WM_INPUT) e
