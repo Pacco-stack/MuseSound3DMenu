@@ -1391,7 +1391,8 @@ class RawMouseCapture {
         if (find_mouse(cur) && cur.hwndTarget != target_) {
             active_ = false;
             target_ = nullptr;
-            return "o jogo ja tinha se registrado de novo (mantido)";
+            return "o jogo ja tinha se registrado de novo (mantido): " +
+                   describe(cur);
         }
         RAWINPUTDEVICE rid{};
         if (has_saved_) {
@@ -1409,13 +1410,19 @@ class RawMouseCapture {
         }
         active_ = false;
         target_ = nullptr;
-        return has_saved_ ? "registro do jogo restaurado"
-                          : "registro removido (jogo nao tinha um)";
+        return has_saved_ ? "registro do jogo restaurado: " + describe(rid)
+                          : std::string("registro removido (jogo nao tinha um)");
     }
 
     bool active() const { return active_; }
 
   private:
+    static std::string describe(const RAWINPUTDEVICE& r)
+    {
+        return "flags=" + std::to_string(r.dwFlags) + " hwnd=" +
+               std::to_string(reinterpret_cast<uintptr_t>(r.hwndTarget));
+    }
+
     static bool find_mouse(RAWINPUTDEVICE& out)
     {
         RAWINPUTDEVICE list[16]{};
