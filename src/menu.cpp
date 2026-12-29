@@ -1387,13 +1387,6 @@ class RawMouseCapture {
     std::string release()
     {
         if (!active_) return {};
-        RAWINPUTDEVICE cur{};
-        if (find_mouse(cur) && cur.hwndTarget != target_) {
-            active_ = false;
-            target_ = nullptr;
-            return "o jogo ja tinha se registrado de novo (mantido): " +
-                   describe(cur);
-        }
         RAWINPUTDEVICE rid{};
         if (has_saved_) {
             rid = saved_;

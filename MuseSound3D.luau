@@ -1747,38 +1747,10 @@ say=function(s)
  if vise.events and vise.events.emit then pcall(vise.events.emit,"ms3d:ui_state",{msg=tostring(s)}) end
 end
 end
-vise.events.on("ms3d:ui_cmd",function(data)
- local action=type(data)=="table" and data.action or tostring(data):match('"action"%s*:%s*"([^"]+)"')
- if not action or action=="" then return end
- if action=="pan_invert" then
-  -- só estado (o spatial lê S.pan_invert a cada frame) + persiste.
-  S.pan_invert = not S.pan_invert
-  storage_set("ms3d_pan_invert", S.pan_invert)
-  say("Inverter lados (som) | "..(S.pan_invert and "ligado" or "desligado"))
-  return
- end
- local ARGS={pick_model={"model"},dim={"n"},scale={"n"},set_voice={"voice"},set_small={"slot","val"},set_oval={"val"},set_fabric={"fabric"},set_led_mode={"mode"},set_led_tint={"tint"},led_bright={"dir"},door={"door","mode"},sensor_set={"kind"}}
- local parts={}
- for p in string.gmatch(action,"[^:]+") do parts[#parts+1]=p end
- local id=parts[1]
- if id=="connect" then
-  -- conecta a fonte e já manda tocar (mesma fila, em ordem)
-  ACT.queue_action(parts[2]=="pasta" and "src_pasta" or "src_spotify")
-  ACT.queue_action("play")
-  return
- end
- if id=="sel" then ACT.select_box(tonumber(parts[2]) or 1);return end
- if id=="move" then
-  if not ACT.selected_box() then say("Adicione uma caixa primeiro");return end
-  ACT.sync_pos_from_box()
-  local key=({x="pos_x",y="pos_y",z="pos_z",rot="rot",rx="rx",ry="ry"})[parts[2]]
-  if key then S[key]=(S[key] or 0)+(tonumber(parts[3]) or 0);S.pos_dirty=true end
-  return
- end
- local data={}
- for i,name in ipairs(ARGS[id] or {}) do data[name]=tonumber(parts[i+1]) or parts[i+1] end
- ACT.queue_action(id,data)
-end)
+-- (o handler de ms3d:ui_cmd é registrado abaixo, depois de ACT = {},
+--  para garantir que ACT.queue_action e as irmãs existam quando o
+--  menu C++ enviar o primeiro comando — evitando
+--  "attempt to index nil with 'queue_action'" no vise.log)
 local function currentRide()
  local ped=call("PLAYER::PLAYER_PED_ID","->h")
  if not exists(ped) or not call("PED::IS_PED_IN_ANY_VEHICLE","h,b,b,b->b",ped,false,false,false) then return nil end
@@ -2135,6 +2107,43 @@ function ACT.queue_action(id, data)
     end
     table.insert(S.pending_actions, { id = id, data = data })
 end
+
+-- Handler de comandos do menu nativo (C++). Registrado AQUI, depois de
+-- ACT = {} e de ACT.queue_action, para garantir que o motor de som já
+-- existe quando o primeiro ms3d:ui_cmd chegar (evita o erro
+-- "attempt to index nil with 'queue_action'" no vise.log).
+vise.events.on("ms3d:ui_cmd",function(data)
+ local action=type(data)=="table" and data.action or tostring(data):match('"action"%s*:%s*"([^"]+)"')
+ if not action or action=="" then return end
+ if action=="pan_invert" then
+  -- só estado (o spatial lê S.pan_invert a cada frame) + persiste.
+  S.pan_invert = not S.pan_invert
+  storage_set("ms3d_pan_invert", S.pan_invert)
+  say("Inverter lados (som) | "..(S.pan_invert and "ligado" or "desligado"))
+  return
+ end
+ local ARGS={pick_model={"model"},dim={"n"},scale={"n"},set_voice={"voice"},set_small={"slot","val"},set_oval={"val"},set_fabric={"fabric"},set_led_mode={"mode"},set_led_tint={"tint"},led_bright={"dir"},door={"door","mode"},sensor_set={"kind"}}
+ local parts={}
+ for p in string.gmatch(action,"[^:]+") do parts[#parts+1]=p end
+ local id=parts[1]
+ if id=="connect" then
+  -- conecta a fonte e já manda tocar (mesma fila, em ordem)
+  ACT.queue_action(parts[2]=="pasta" and "src_pasta" or "src_spotify")
+  ACT.queue_action("play")
+  return
+ end
+ if id=="sel" then ACT.select_box(tonumber(parts[2]) or 1);return end
+ if id=="move" then
+  if not ACT.selected_box() then say("Adicione uma caixa primeiro");return end
+  ACT.sync_pos_from_box()
+  local key=({x="pos_x",y="pos_y",z="pos_z",rot="rot",rx="rx",ry="ry"})[parts[2]]
+  if key then S[key]=(S[key] or 0)+(tonumber(parts[3]) or 0);S.pos_dirty=true end
+  return
+ end
+ local data={}
+ for i,name in ipairs(ARGS[id] or {}) do data[name]=tonumber(parts[i+1]) or parts[i+1] end
+ ACT.queue_action(id,data)
+end)
 
 -- --- utilidades ------------------------------------------------------------
 
