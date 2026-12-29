@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# check_menu_nativo.py — checagem do menu nativo integrado (v0.2.0).
+# check_menu_nativo.py — checagem do menu nativo integrado (v0.2.1).
 # Parte 1: invariantes do fonte (o menu NÃO pode ter SendInput, Insert
 # enviado, blockGameKey, nem log no callback do HUD; o F6 foi REMOVIDO
 # na v0.1.2 — a câmera é o REGISTRO de raw input (v0.1.3, com o gancho
@@ -7,12 +7,22 @@
 # evento, com o poll só de fallback. A PONTE (v0.2.0) é SÓ ms3d:ui_cmd
 # emitido + ms3d:status/notice/ui_state assinados — nunca ms3d:car/cmd/
 # spotify_cmd/menu, que continuam sendo do calço .luau).
+# v0.2.1 acrescenta: o handler de ms3d:ui_cmd DEPOIS de `local ACT`
+# (o bug do teste em jogo — ACT global nil), a janela de raw input
+# UM CICLO POR ABERTURA (criada no open, destruída no close), o
+# retorno do RIDEV_REMOVE checado + contagem de registros, o erro do
+# MsgHook por passo + objetos USER no status, o log com buffer
+# (o hitch de 107 ms da v0.2.0) e o desenho v6.1 (janela 580x500,
+# cabeçalho + 3 abas + 12 botões do Tocando).
 # Parte 2: simulações dos mecanismos (contador do ShowCursor, hit-test
 # dos botões do Tocando, expiração do bloqueio, debounce do F4, comer
 # do gancho LL, leitor LL por evento com "botao visto", borda PRESSED
 # do clique com prime na abertura (fallback poll), comer do WM_INPUT
 # de mouse, registro de raw input (trava da câmera) e as duas camadas
 # do olhar, parsers JSON da ponte e o roteamento das ações do Tocando).
+# Parte 3 (v0.2.1): teste de carga do handler de ms3d:ui_cmd com o
+# `luau` real (prelude + calço + epilogue concatenados — o CLI não
+# tem dofile e o require isola os globais; ver smoke/harness-*.luau).
 # Uso: python3 smoke/check_menu_nativo.py
 # Sai 0 se tudo passar, 1 se qualquer checagem falhar.
 import re
@@ -86,7 +96,7 @@ check("sem 0x2D (Insert) enviado no código", "0x2D" not in code)
 open_body = fn_body(MENU, "void open_menu()")
 close_body = fn_body(MENU, "void close_menu()")
 check("WH_GETMESSAGE instalado ao abrir o menu",
-      "g_msg_hook.install(fg, tid)" in open_body)
+      "g_msg_hook.install(fg, tid, &herr)" in open_body)
 check("WH_GETMESSAGE desinstalado ao fechar o menu",
       "g_msg_hook.uninstall()" in close_body)
 check("AVISO fail-open se o WH_GETMESSAGE falhar",
@@ -129,6 +139,14 @@ check("prime do clique na abertura (was_open)",
 #     MANTIDO como segunda camada (os dois instalados ao abrir). A
 #     v0.1.3 usava hwnd NULL e falhava com 87 em todas as aberturas
 #     (log 23:08:47) — NULL com INPUTSINK é rejeitado pela API.
+#     v0.2.1: a janela é UM CICLO POR ABERTURA (criada no open,
+#     destruída no close — o binário retoma a thread "after temporary
+#     window closed"; na v0.2.0 ela vivia a sessão inteira e a câmera
+#     ficou presa); o retorno do RIDEV_REMOVE é checado (a linha
+#     "DESREGISTRADO" podia mentir) e a contagem de registros é
+#     logada depois do REMOVE; o MsgHook registra QUAL passo falhou +
+#     fg/tid/pid + objetos USER (o 1158 do teste v0.2.0 é a quota de
+#     USER) e o desinstalar é checado.
 check("raw input registrado ao abrir o menu",
       "g_raw_capture.acquire(raw_err, g_raw_hwnd)" in open_body)
 check("raw: RIDEV_INPUTSINK com janela de mensagens (não NULL)",
@@ -138,12 +156,36 @@ check("raw: hwnd NULL rejeitado com 87 (bug da v0.1.3)",
       "err = ERROR_INVALID_PARAMETER;" in MENU)
 check("raw: RIDEV_REMOVE no release",
       "rid.dwFlags = RIDEV_REMOVE;" in MENU)
-check("janela de raw input criada no init",
-      "create_raw_window()" in fn_body(
+check("raw: release checa o retorno do RIDEV_REMOVE",
+      "if (!RegisterRawInputDevices(&rid, 1, sizeof rid)) {" in MENU
+      and "AVISO RIDEV_REMOVE FALHOU" in MENU)
+check("raw: contagem de registros depois do REMOVE",
+      "GetRegisteredRawInputDevices(nullptr, &count" in MENU
+      and "registros restantes no processo" in MENU)
+check("janela de raw input criada no open_menu (ciclo por abertura)",
+      "create_raw_window()" in open_body)
+check("janela de raw input NÃO criada no init (v0.2.1)",
+      "create_raw_window()" not in fn_body(
           MENU, "VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)"))
+check("janela de raw input destruída no close_menu (gatilho de retomada)",
+      "destroy_raw_window()" in close_body)
 check("janela de raw input destruída no shutdown",
       "destroy_raw_window()" in fn_body(
           MENU, "VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)"))
+check("MsgHook: erro por passo (GetModuleHandleExW vs SetWindowsHookExW)",
+      "struct InstallError" in MENU
+      and "out_err->step = 0" in MENU
+      and "out_err->step = 1" in MENU)
+check("MsgHook: AVISO com passo + fg/tid/pid + user=",
+      "passo=%s" in MENU and "fg=0x%p" in MENU and "user=%lu" in MENU)
+check("MsgHook: desinstalar checado (retorno do UnhookWindowsHookEx)",
+      "if (!UnhookWindowsHookEx(hook_))" in MENU
+      and "last_uninstall_err" in MENU)
+check("status tem user= (objetos USER, quota do 1158)",
+      "user=%lu" in MENU)
+check("log com buffer (flush 4 KB ou 500 ms — o hitch de 107 ms)",
+      "pending_.size() >= 4096" in LOG_CPP
+      and "std::chrono::milliseconds" in LOG_CPP)
 check("tick drena o raw input (descarta deltas)",
       "drain_raw_input()" in fn_body(
           MENU, "void VISE_CALL on_tick(void* /*user*/, double dt_seconds)"))
@@ -153,7 +195,7 @@ check("AVISO fail-open se o registro raw falhar",
       "AVISO registro raw input FALHOU" in open_body)
 check("open instala as DUAS camadas (raw + MsgHook)",
       "g_raw_capture.acquire(raw_err, g_raw_hwnd)" in open_body
-      and "g_msg_hook.install(fg, tid)" in open_body)
+      and "g_msg_hook.install(fg, tid, &herr)" in open_body)
 check("status tem raw= (ativo/off)",
       "raw=%s" in MENU)
 check("shutdown libera o raw (defesa)",
@@ -241,7 +283,7 @@ check("log é MuseSound3DMenu.log",
       "MuseSound3DMenu.log" in LOG_CPP)
 check("sem MuseSound3DBox.log no log.cpp", "MuseSound3DBox.log" not in LOG_CPP)
 # 12. Versão/nome do plugin.
-check('kVersion "0.2.0"', 'kVersion = "0.2.0"' in MENU)
+check('kVersion "0.2.1"', 'kVersion = "0.2.1"' in MENU)
 check('kPluginName "MuseSound3DMenu"',
       'kPluginName = "MuseSound3DMenu"' in MENU)
 # 13. Stub estendido cobre o que o spike usa.
@@ -252,7 +294,11 @@ for sym in ("ShowCursor", "GetCursorPos", "GetAsyncKeyState",
             "RAWINPUTDEVICE",
             "MSLLHOOKSTRUCT", "GetProcAddress",
             "GetModuleHandleW", "ScreenToClient", "GetWindowRect",
-            "LoadCursorW", "POINT", "VK_F4", "VK_LBUTTON"):
+            "LoadCursorW", "POINT", "VK_F4", "VK_LBUTTON",
+            # v0.2.1: contagem de registros + objetos USER (o 1158).
+            "GetRegisteredRawInputDevices", "GetGuiResources",
+            "GR_USEROBJECTS", "ERROR_NO_MORE_USER_HANDLES",
+            "ERROR_INVALID_HOOK_HANDLE", "GetCurrentProcess"):
     check(f"stub tem {sym}", sym in STUB)
 # 14. CMakeLists: só os dois fontes, nome certo, .asi.
 check("CMake compila menu.cpp", "src/menu.cpp" in CMAKE)
@@ -262,10 +308,10 @@ check('OUTPUT_NAME "MuseSound3DMenu"',
 check("CMake sem fontes do mod", "src/plugin.cpp" not in CMAKE)
 # 15. Workflow: artefato certo + calço .luau junto (o .asi sozinho
 #     não basta: o teste precisa do .luau calço + .ini).
-check("artefato v0.2.0 no workflow",
-      "MuseSound3DMenu-v0.2.0-windows-x64" in WORKFLOW)
-check("artefato de logs v0.2.0 no workflow",
-      "MuseSound3DMenu-v0.2.0-offline-logs" in WORKFLOW)
+check("artefato v0.2.1 no workflow",
+      "MuseSound3DMenu-v0.2.1-windows-x64" in WORKFLOW)
+check("artefato de logs v0.2.1 no workflow",
+      "MuseSound3DMenu-v0.2.1-offline-logs" in WORKFLOW)
 check("workflow inclui o .luau calço no artefato",
       "MuseSound3D.luau" in WORKFLOW)
 # 16. .ini com cursor_mode=1 (padrão — o modo 0 provou não aparecer
@@ -691,6 +737,23 @@ check("calço: handler ms3d:ui_cmd",
       'vise.events.on("ms3d:ui_cmd"' in SHIM)
 check("calço: ui_cmd enfileira em ACT.queue_action",
       "ACT.queue_action(action)" in SHIM)
+# v0.2.1 — o bug do teste em jogo: o handler estava registrado ~360
+# linhas ANTES de `local ACT = {}` e chamava ACT.queue_action com o
+# GLOBAL ACT (nil) — todo ui_cmd quebrava com "attempt to index nil
+# with 'queue_action'" (~40x no vise log). O handler agora mora
+# DEPOIS da declaração, e nenhuma referência a ACT. pode existir
+# antes dela (código; comentários não contam).
+_act_decl = SHIM.index("local ACT = {}")
+_act_handler = SHIM.index('vise.events.on("ms3d:ui_cmd"')
+check("calço: handler ui_cmd DEPOIS de local ACT",
+      _act_handler > _act_decl,
+      f"(handler linha {SHIM[:_act_handler].count(chr(10)) + 1}, "
+      f"ACT linha {SHIM[:_act_decl].count(chr(10)) + 1})")
+_code_before_act = "\n".join(
+    ln for ln in SHIM[:_act_decl].splitlines()
+    if not ln.lstrip().startswith("--"))
+check("calço: nenhuma referência a ACT. antes da declaração",
+      "ACT." not in _code_before_act)
 check("calço: ui_cmd aceita tabela e string",
       'type(data)=="table" and data.action' in SHIM)
 check("calço: pan_invert é só estado + persiste",
@@ -713,17 +776,66 @@ _changed = [ln for ln in _diff
             or (ln.startswith("-") and not ln.startswith("---"))]
 check("calço: diff vs v5.15 é mínimo (< 80 linhas mudadas)",
       len(_changed) < 80, f"({len(_changed)} linhas)")
-check("calço: 3.968 linhas (3.909 + 59)",
-      len(SHIM.splitlines()) == 3968,
+check("calço: 3.978 linhas (3.909 + 59 do calço + 10 do conserto ACT)",
+      len(SHIM.splitlines()) == 3978,
       f"({len(SHIM.splitlines())} linhas)")
 
-# 60. Layout do Tocando no menu.cpp.
-check("Tocando: janela 520x560", "kWinW = 520.0f" in MENU
-      and "kWinH = 560.0f" in MENU)
-check("Tocando: 11 botões na tabela de hit-test",
-      "kUiButtonCount" in MENU and MENU.count("UiAction::k") >= 11)
+# 59b. Teste de carga do handler (v0.2.1): concatena prelude + calço
+# + epilogue e roda no `luau` real (~/workspace/spotify-box-research/
+# luau-src/build/luau). O parse (luau-compile --only-parse) NÃO pega
+# o bug do ACT (é escopo em tempo de carga, não sintaxe) — só a carga
+# com o handler chamado prova que ACT.queue_action resolve o LOCAL.
+import subprocess
+import tempfile
+_luau = ROOT.parent / "luau-src" / "build" / "luau"
+_harness_ok = False
+_harness_detail = ""
+if not _luau.exists():
+    _harness_detail = f"(luau não encontrado em {_luau} — compile em luau-src)"
+else:
+    _combined = (
+        (ROOT / "smoke" / "harness-prelude.luau").read_text(encoding="utf-8")
+        + SHIM
+        + (ROOT / "smoke" / "harness-epilogue.luau").read_text(encoding="utf-8"))
+    with tempfile.NamedTemporaryFile("w", suffix=".luau",
+                                     delete=False) as _tf:
+        _tf.write(_combined)
+        _tf_path = _tf.name
+    _run = subprocess.run([str(_luau), _tf_path], capture_output=True,
+                          text=True, timeout=60)
+    _harness_ok = ("HARNESS PASS" in _run.stdout
+                   and _run.returncode == 0)
+    _harness_detail = f"(saída: {_run.stdout.strip()!r} {_run.stderr.strip()!r})"
+check("harness: calço carrega e ui_cmd enfileira (ACT local)",
+      _harness_ok, _harness_detail)
+
+# 60. Layout do Tocando no menu.cpp (v0.2.1 — desenho v6.1).
+check("Tocando: janela 580x500 (desenho v6.1)", "kWinW = 580.0f" in MENU
+      and "kWinH = 500.0f" in MENU)
+check("Tocando: 12 botões + 3 abas no hit-test",
+      "kUiButtonCount" in MENU and "kUiTabCount" in MENU
+      and "UiAction::kTabTocando" in MENU
+      and "UiAction::kSrcSpotify" in MENU
+      and "UiAction::kSrcPasta" in MENU
+      and "UiAction::kTabLed" in MENU)
 check("Tocando: título Bluetooth/Pendrive",
       '"Bluetooth" : "Pendrive"' in MENU)
+check("Tocando: cabeçalho v6.1 (logo + SOM NA CAIXA + modo)",
+      '"SOM NA CAIXA"' in MENU and '"BLUETOOTH"' in MENU
+      and '"PENDRIVE"' in MENU)
+check("Tocando: 3 abas + placeholder 'em breve'",
+      '"Tocando"' in MENU and '"Secoes"' in MENU
+      and '"Luzes LED"' in MENU and '"Em breve"' in MENU)
+check("Tocando: abas são estado local (sem ui_cmd)",
+      "g_state.tab.store(tab" in MENU
+      and "kTabTocando" not in fn_body(
+          MENU, "inline const char* ui_action_name"))
+check("Tocando: abre sempre em Tocando (tab reset no open)",
+      "g_state.tab.store(0" in open_body)
+check("Tocando: botões em pílula (rounding = metade da altura)",
+      "h * 0.5f" in MENU)
+check("Tocando: cores do preview v6.1 (azul #2E7CF6)",
+      "0.180f, 0.486f, 0.965f" in MENU)
 check("Tocando: transporte tem Atualizar/Parar",
       '"Atualizar"' in MENU and '"Parar"' in MENU)
 check("Tocando: Tocar/Pausar segue o sounding",
@@ -783,31 +895,35 @@ check("json: ui_cmd action",
 
 def ui_action_model(action, fonte, volume, pan, sounding):
     """Modelo do dispatch_ui_action: retorna (ui_cmd, volume, pan,
-    sounding) — o cmd da fonte é o da fonte OPOSTA; volume em passos
+    sounding, fonte) — a fonte tem botão PRÓPRIO por modo (v0.2.1:
+    Bluetooth -> src_spotify, Pendrive -> src_pasta); volume em passos
     de 10 com clamp 0..150; o resto é otimista e o calço corrige."""
-    if action == "src_toggle":
-        return ("src_pasta" if fonte == 0 else "src_spotify",
-                volume, pan, sounding)
+    if action == "src_spotify":
+        return "src_spotify", volume, pan, sounding, 0
+    if action == "src_pasta":
+        return "src_pasta", volume, pan, sounding, 1
     if action == "vol_plus":
-        return "vol_plus", min(150, volume + 10), pan, sounding
+        return "vol_plus", min(150, volume + 10), pan, sounding, fonte
     if action == "vol_minus":
-        return "vol_minus", max(0, volume - 10), pan, sounding
+        return "vol_minus", max(0, volume - 10), pan, sounding, fonte
     if action == "pan_invert":
-        return "pan_invert", volume, not pan, sounding
+        return "pan_invert", volume, not pan, sounding, fonte
     if action == "play_pause":
-        return "play_pause", volume, pan, not sounding
+        return "play_pause", volume, pan, not sounding, fonte
     if action == "stop":
-        return "stop", volume, pan, False
-    return action, volume, pan, sounding
+        return "stop", volume, pan, False, fonte
+    return action, volume, pan, sounding, fonte
 
 
 # 62. Roteamento das ações do Tocando.
-check("roteamento: fonte Spotify -> cmd src_pasta",
-      ui_action_model("src_toggle", 0, 100, False, False)[0]
-      == "src_pasta")
-check("roteamento: fonte Pasta -> cmd src_spotify",
-      ui_action_model("src_toggle", 1, 100, False, False)[0]
-      == "src_spotify")
+check("roteamento: botão Bluetooth -> cmd src_spotify (fonte 0)",
+      ui_action_model("src_spotify", 1, 100, False, False)[0]
+      == "src_spotify"
+      and ui_action_model("src_spotify", 1, 100, False, False)[4] == 0)
+check("roteamento: botão Pendrive -> cmd src_pasta (fonte 1)",
+      ui_action_model("src_pasta", 0, 100, False, False)[0]
+      == "src_pasta"
+      and ui_action_model("src_pasta", 0, 100, False, False)[4] == 1)
 check("roteamento: vol+ 140 -> 150 (clamp)",
       ui_action_model("vol_plus", 140, 140, False, False)[1] == 150)
 check("roteamento: vol- 0 -> 0 (clamp)",
@@ -822,21 +938,33 @@ check("roteamento: stop desliga o sounding otimista",
       ui_action_model("stop", 0, 100, False, True)[3] is False)
 
 
-def hit_test_model(px, py):
-    """Modelo do hit_test_ui: os 11 botões do Tocando (mesma geometria
-    do menu.cpp). Retorna a ação ou 'none'."""
+def hit_test_model(px, py, tab=0):
+    """Modelo do hit_test_ui: as 3 abas (sempre) + os 12 botões do
+    Tocando (só com a aba Tocando ativa — tab=0). Mesma geometria do
+    menu.cpp. Retorna a ação ou 'none'."""
+    tabs = [
+        (42.0, 90.0, 110.0, 36.0, "tab_tocando"),
+        (158.0, 90.0, 110.0, 36.0, "tab_secoes"),
+        (274.0, 90.0, 130.0, 36.0, "tab_led"),
+    ]
+    for x, y, w, h, a in tabs:
+        if px >= x and px <= x + w and py >= y and py <= y + h:
+            return a
+    if tab != 0:
+        return "none"
     btns = [
-        (40.0, 72.0, 200.0, 40.0, "src_toggle"),
-        (40.0, 172.0, 88.0, 48.0, "refresh"),
-        (136.0, 172.0, 88.0, 48.0, "prev"),
-        (232.0, 172.0, 88.0, 48.0, "play_pause"),
-        (328.0, 172.0, 88.0, 48.0, "stop"),
-        (424.0, 172.0, 88.0, 48.0, "next"),
-        (40.0, 232.0, 232.0, 40.0, "album_prev"),
-        (272.0, 232.0, 232.0, 40.0, "album_next"),
-        (40.0, 284.0, 232.0, 40.0, "pan_invert"),
-        (40.0, 336.0, 48.0, 40.0, "vol_minus"),
-        (456.0, 336.0, 48.0, 40.0, "vol_plus"),
+        (372.0, 38.0, 106.0, 32.0, "src_spotify"),
+        (482.0, 38.0, 100.0, 32.0, "src_pasta"),
+        (64.0, 222.0, 96.0, 48.0, "refresh"),
+        (168.0, 222.0, 84.0, 48.0, "prev"),
+        (260.0, 222.0, 120.0, 48.0, "play_pause"),
+        (388.0, 222.0, 84.0, 48.0, "stop"),
+        (480.0, 222.0, 84.0, 48.0, "next"),
+        (42.0, 282.0, 266.0, 40.0, "album_prev"),
+        (320.0, 282.0, 266.0, 40.0, "album_next"),
+        (42.0, 334.0, 544.0, 40.0, "pan_invert"),
+        (336.0, 398.0, 36.0, 40.0, "vol_minus"),
+        (500.0, 398.0, 36.0, 40.0, "vol_plus"),
     ]
     for x, y, w, h, a in btns:
         if px >= x and px <= x + w and py >= y and py <= y + h:
@@ -844,22 +972,31 @@ def hit_test_model(px, py):
     return "none"
 
 
-# 63. Hit-test dos 11 botões do Tocando (centro de cada um + vãos).
-_centers = [(140.0, 92.0, "src_toggle"), (84.0, 196.0, "refresh"),
-            (180.0, 196.0, "prev"), (276.0, 196.0, "play_pause"),
-            (372.0, 196.0, "stop"), (468.0, 196.0, "next"),
-            (156.0, 252.0, "album_prev"), (388.0, 252.0, "album_next"),
-            (156.0, 304.0, "pan_invert"), (64.0, 356.0, "vol_minus"),
-            (480.0, 356.0, "vol_plus")]
-check("hit-test: centro dos 11 botões acerta",
+# 63. Hit-test dos 12 botões do Tocando + 3 abas (centro + vãos).
+_centers = [(425.0, 54.0, "src_spotify"), (532.0, 54.0, "src_pasta"),
+            (112.0, 246.0, "refresh"), (210.0, 246.0, "prev"),
+            (320.0, 246.0, "play_pause"), (430.0, 246.0, "stop"),
+            (522.0, 246.0, "next"), (175.0, 302.0, "album_prev"),
+            (453.0, 302.0, "album_next"), (314.0, 354.0, "pan_invert"),
+            (354.0, 418.0, "vol_minus"), (518.0, 418.0, "vol_plus")]
+check("hit-test: centro dos 12 botões do Tocando acerta",
       all(hit_test_model(x, y) == a for x, y, a in _centers))
+_tab_centers = [(97.0, 108.0, "tab_tocando"), (213.0, 108.0, "tab_secoes"),
+                (339.0, 108.0, "tab_led")]
+check("hit-test: centro das 3 abas acerta",
+      all(hit_test_model(x, y) == a for x, y, a in _tab_centers))
+check("hit-test: com aba Seções, botões do Tocando não respondem",
+      hit_test_model(320.0, 246.0, tab=1) == "none"
+      and hit_test_model(425.0, 54.0, tab=1) == "none"
+      and hit_test_model(213.0, 108.0, tab=1) == "tab_secoes")
 check("hit-test: vão entre botões não acerta",
-      hit_test_model(132.0, 196.0) == "none"
-      and hit_test_model(276.0, 222.0) == "none"
-      and hit_test_model(400.0, 356.0) == "none")
+      hit_test_model(164.0, 246.0) == "none"
+      and hit_test_model(200.0, 278.0) == "none"
+      and hit_test_model(314.0, 302.0) == "none"
+      and hit_test_model(468.0, 418.0) == "none")
 check("hit-test: fora da janela não acerta",
       hit_test_model(24.0, 24.0) == "none"
-      and hit_test_model(600.0, 600.0) == "none")
+      and hit_test_model(700.0, 600.0) == "none")
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
