@@ -42,7 +42,7 @@ target_compile_definitions(MuseSound3DMenu PRIVATE
   NOMINMAX WIN32_LEAN_AND_MEAN _UNICODE UNICODE
 )
 if(MSVC)
-  target_compile_options(MuseSound3DMenu PRIVATE /W4 /EHsc /permissive-)
+  target_compile_options(MuseSound3DMenu PRIVATE /W4 /EHsc /permissive- /utf-8)
 endif()
 
 set_target_properties(MuseSound3DMenu PROPERTIES
