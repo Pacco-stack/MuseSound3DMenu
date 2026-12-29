@@ -1739,6 +1739,7 @@ end)
 -- src_pasta, pan_invert). O payload chega como tabela (o host
 -- serializa a tabela do C++); a forma string é aceita por segurança
 -- (mesmo padrão do handler de ms3d:status, acima).
+local ACT -- declarado antes do handler do painel (preenchido mais abaixo)
 do
 local say_base=say
 say=function(s)
@@ -2126,7 +2127,7 @@ end
 -- portas, carga, diagnóstico, escolha de modelo (chooseBox/finishChoice).
 -- ===========================================================================
 
-local ACT = {}
+ACT = {}
 
 function ACT.queue_action(id, data)
     if #S.pending_actions >= 16 then
